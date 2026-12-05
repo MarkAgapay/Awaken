@@ -45,10 +45,13 @@ class CharacterHeaderCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Original glowing avatar crest placeholder
+              // Original glowing avatar crest supporting selectable crest styles
               GestureDetector(
                 onTap: onEditIdentity,
-                child: _CharacterAvatarEmblem(auraColor: auraColor),
+                child: _CharacterAvatarEmblem(
+                  auraColor: auraColor,
+                  styleKey: character.avatarStyleKey,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -289,23 +292,37 @@ class _MiniMetric extends StatelessWidget {
   }
 }
 
-/// Original geometric rune-crested avatar placeholder reflecting the active Aura.
+/// Original geometric rune-crested avatar emblem reflecting active Aura & crest style.
 class _CharacterAvatarEmblem extends StatelessWidget {
-  const _CharacterAvatarEmblem({required this.auraColor});
+  const _CharacterAvatarEmblem({
+    required this.auraColor,
+    required this.styleKey,
+  });
 
   final Color auraColor;
+  final String styleKey;
 
   @override
   Widget build(BuildContext context) {
+    final centerIcon = switch (styleKey) {
+      'arcane_diamond' => Icons.auto_awesome_rounded,
+      'vanguard_shield' => Icons.shield_rounded,
+      'astral_crown' => Icons.workspace_premium_rounded,
+      _ => Icons.person_rounded,
+    };
+
     return SizedBox(
       width: 66,
       height: 66,
       child: CustomPaint(
-        painter: _HexCrestPainter(auraColor: auraColor),
+        painter: _AvatarCrestPainter(
+          auraColor: auraColor,
+          styleKey: styleKey,
+        ),
         child: Center(
           child: Icon(
-            Icons.person_rounded,
-            size: 32,
+            centerIcon,
+            size: 30,
             color: auraColor,
           ),
         ),
@@ -314,30 +331,26 @@ class _CharacterAvatarEmblem extends StatelessWidget {
   }
 }
 
-class _HexCrestPainter extends CustomPainter {
-  const _HexCrestPainter({required this.auraColor});
+class _AvatarCrestPainter extends CustomPainter {
+  const _AvatarCrestPainter({
+    required this.auraColor,
+    required this.styleKey,
+  });
 
   final Color auraColor;
+  final String styleKey;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width * 0.46;
 
-    final hexPath = Path();
-    for (var i = 0; i < 6; i++) {
-      final angle = (math.pi / 3 * i) - math.pi / 2;
-      final point = Offset(
-        center.dx + radius * math.cos(angle),
-        center.dy + radius * math.sin(angle),
-      );
-      if (i == 0) {
-        hexPath.moveTo(point.dx, point.dy);
-      } else {
-        hexPath.lineTo(point.dx, point.dy);
-      }
-    }
-    hexPath.close();
+    final path = switch (styleKey) {
+      'arcane_diamond' => _buildPolygon(center, radius, 4, -math.pi / 2),
+      'vanguard_shield' => _buildShield(size),
+      'astral_crown' => _buildPolygon(center, radius, 8, -math.pi / 8),
+      _ => _buildPolygon(center, radius, 6, -math.pi / 2),
+    };
 
     final fillPaint = Paint()
       ..shader = RadialGradient(
@@ -348,15 +361,46 @@ class _HexCrestPainter extends CustomPainter {
       ).createShader(Rect.fromCircle(center: center, radius: radius));
 
     final strokePaint = Paint()
-      ..color = auraColor.withValues(alpha: 0.8)
+      ..color = auraColor.withValues(alpha: 0.85)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
 
-    canvas.drawPath(hexPath, fillPaint);
-    canvas.drawPath(hexPath, strokePaint);
+    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(path, strokePaint);
+  }
+
+  Path _buildPolygon(Offset center, double radius, int sides, double offset) {
+    final p = Path();
+    for (var i = 0; i < sides; i++) {
+      final angle = ((math.pi * 2 / sides) * i) + offset;
+      final pt = Offset(
+        center.dx + radius * math.cos(angle),
+        center.dy + radius * math.sin(angle),
+      );
+      if (i == 0) {
+        p.moveTo(pt.dx, pt.dy);
+      } else {
+        p.lineTo(pt.dx, pt.dy);
+      }
+    }
+    p.close();
+    return p;
+  }
+
+  Path _buildShield(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(w * 0.5, h * 0.06)
+      ..lineTo(w * 0.9, h * 0.22)
+      ..lineTo(w * 0.84, h * 0.62)
+      ..quadraticBezierTo(w * 0.68, h * 0.86, w * 0.5, h * 0.94)
+      ..quadraticBezierTo(w * 0.32, h * 0.86, w * 0.16, h * 0.62)
+      ..lineTo(w * 0.1, h * 0.22)
+      ..close();
   }
 
   @override
-  bool shouldRepaint(covariant _HexCrestPainter oldDelegate) =>
-      oldDelegate.auraColor != auraColor;
+  bool shouldRepaint(covariant _AvatarCrestPainter oldDelegate) =>
+      oldDelegate.auraColor != auraColor || oldDelegate.styleKey != styleKey;
 }

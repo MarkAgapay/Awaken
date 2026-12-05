@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,8 @@ import '../../data/models/character_profile.dart';
 import '../../data/models/cosmetic_item.dart';
 import '../../data/models/equipment_slot.dart';
 import '../../data/models/grand_quest.dart';
+import '../../data/models/honor_badge.dart';
+import '../../data/models/realm_trial.dart';
 import '../../data/models/system_settings.dart';
 import '../../data/repositories/app_data_repository.dart';
 import '../../domain/services/progression_service.dart';
@@ -37,7 +40,7 @@ class SystemNotice {
 }
 
 /// Primary application state controller coordinating persistence, progression,
-/// activity lifecycle, Grand Quests, cosmetics, world discovery, and System events.
+/// activities, Grand Quests, World Trials, cosmetics, analytics, and backup.
 class AppController extends ChangeNotifier {
   AppController({
     required this._repository,
@@ -76,6 +79,8 @@ class AppController extends ChangeNotifier {
   List<CosmeticItem> get cosmetics => List.unmodifiable(_snapshot.cosmetics);
   List<String> get discoveredRegionIds =>
       List.unmodifiable(_snapshot.discoveredRegionIds);
+  List<RealmTrial> get realmTrials => List.unmodifiable(_snapshot.realmTrials);
+  List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
   SystemSettings get settings => _snapshot.settings;
 
   LevelUpEvent? get activeLevelUp => _activeLevelUp;
@@ -97,6 +102,13 @@ class AppController extends ChangeNotifier {
   List<GrandQuest> get completedGrandQuests => _snapshot.grandQuests
       .where((q) => q.status == GrandQuestStatus.completed)
       .toList();
+
+  List<RealmTrial> get activeRealmTrials =>
+      _snapshot.realmTrials.where((t) => t.isActive || t.isReadyToClaim).toList();
+
+  List<RealmTrial> trialsForRegion(String regionId) {
+    return _snapshot.realmTrials.where((t) => t.regionId == regionId).toList();
+  }
 
   int get completedMilestonesCount => _snapshot.grandQuests.fold<int>(
         0,
@@ -126,6 +138,13 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  CharacterAttribute attributeByKey(String key) {
+    return _snapshot.attributes.firstWhere(
+      (a) => a.key == key,
+      orElse: () => _snapshot.attributes.first,
+    );
+  }
+
   int completionsTodayForActivity(String activityId) {
     final now = DateTime.now();
     return _snapshot.completions.where((c) {
@@ -146,8 +165,6 @@ class AppController extends ChangeNotifier {
         completionsTodayForActivity(activity.id) > 0;
   }
 
-  /// Calculates consecutive days with at least one logged entry for [activityId].
-  /// Purely informational motivation—missing a day never reduces XP or levels.
   int streakDaysForActivity(String activityId) {
     final dates = _snapshot.completions
         .where((c) => c.activityId == activityId)
@@ -168,6 +185,38 @@ class AppController extends ChangeNotifier {
       cursor = cursor.subtract(const Duration(days: 1));
     }
     return streak;
+  }
+
+  int get bestHabitStreak {
+    var best = 0;
+    for (final activity in _snapshot.activities) {
+      if (!activity.isHabit) continue;
+      final s = streakDaysForActivity(activity.id);
+      if (s > best) best = s;
+    }
+    return best;
+  }
+
+  CharacterAttribute get strongestAttribute {
+    return _snapshot.attributes.reduce(
+      (a, b) => a.totalXp >= b.totalXp ? a : b,
+    );
+  }
+
+  int get totalRewardedCompletions =>
+      _snapshot.completions.where((c) => c.xpAwarded > 0).length;
+
+  /// Real 7-day XP breakdown (oldest day first, ending on today).
+  List<({DateTime date, int xp})> get last7DaysXp {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return List.generate(7, (offset) {
+      final day = today.subtract(Duration(days: 6 - offset));
+      final xp = _snapshot.completions
+          .where((c) => _isSameDay(c.completedAt, day))
+          .fold<int>(0, (sum, c) => sum + c.xpAwarded);
+      return (date: day, xp: xp);
+    });
   }
 
   int get totalCompletionsToday {
@@ -205,7 +254,6 @@ class AppController extends ChangeNotifier {
 
     try {
       _snapshot = await _repository.loadSnapshot();
-      // Silently reconcile any newly added achievements/cosmetics against existing progress
       final reconciled = _reconcileMilestones(_snapshot, DateTime.now());
       if (reconciled.changed) {
         _snapshot = reconciled.snapshot;
@@ -220,9 +268,14 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Identity, Attributes, Cosmetics & Backup
+  // ---------------------------------------------------------------------------
+
   Future<void> updateCharacterIdentity({
     required String name,
     String? activeTitle,
+    String? avatarStyleKey,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
@@ -232,6 +285,7 @@ class AppController extends ChangeNotifier {
       character: _snapshot.character.copyWith(
         name: trimmed,
         activeTitle: activeTitle ?? _snapshot.character.activeTitle,
+        avatarStyleKey: avatarStyleKey ?? _snapshot.character.avatarStyleKey,
         updatedAt: now,
       ),
     );
@@ -240,6 +294,23 @@ class AppController extends ChangeNotifier {
       tag: 'SYSTEM',
       message: 'Status identity updated.',
       detail: trimmed,
+    );
+  }
+
+  Future<void> updateAvatarStyle(String styleKey) async {
+    final now = DateTime.now();
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: _snapshot.character.copyWith(
+        avatarStyleKey: styleKey,
+        updatedAt: now,
+      ),
+    );
+    await _persist();
+    _pushNotice(
+      tag: 'EMBLEM UPDATED',
+      message: 'Character crest style updated.',
+      accentColor: activeAuraColor,
     );
   }
 
@@ -261,7 +332,6 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// Customizes an attribute's display metadata while preserving its ID, level, and XP.
   Future<void> customizeAttribute({
     required String attributeId,
     required String name,
@@ -362,6 +432,38 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Exports full local progression state as a portable JSON backup string.
+  String exportBackupJson() {
+    return const JsonEncoder.withIndent('  ').convert(_snapshot.toJson());
+  }
+
+  /// Validates and restores a previously exported JSON backup snapshot.
+  /// Returns `null` on success, or an error string if validation fails.
+  Future<String?> importBackupJson(String rawJson) async {
+    try {
+      final decoded = jsonDecode(rawJson.trim());
+      if (decoded is! Map<String, dynamic>) {
+        return 'Backup must be a valid JSON object.';
+      }
+      if (decoded['character'] is! Map<String, dynamic> ||
+          decoded['attributes'] is! List<dynamic>) {
+        return 'Missing required character or attribute backup data.';
+      }
+      final parsed = AppSnapshot.fromJson(decoded);
+      final reconciled = _reconcileMilestones(parsed, DateTime.now());
+      _snapshot = reconciled.snapshot;
+      await _persist();
+      _pushNotice(
+        tag: 'BACKUP RESTORED',
+        message: 'System state restored successfully.',
+        detail: '${_snapshot.character.name} · LV. ${_snapshot.character.level}',
+      );
+      return null;
+    } catch (_) {
+      return 'Invalid backup JSON format. No existing data was changed.';
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Activities (Habits & Tasks)
   // ---------------------------------------------------------------------------
@@ -452,7 +554,29 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// Deletes an activity without ever deducting previously earned XP.
+  /// Re-opens a previously completed Task as active while retaining all earned XP.
+  Future<void> reopenCompletedTask(String activityId) async {
+    final now = DateTime.now();
+    final updatedList = _snapshot.activities.map((activity) {
+      if (activity.id != activityId) return activity;
+      return activity.copyWith(
+        status: ActivityStatus.active,
+        updatedAt: now,
+      );
+    }).toList();
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      activities: updatedList,
+    );
+    await _persist();
+    _pushNotice(
+      tag: 'SYSTEM',
+      message: 'Objective reactivated.',
+      detail: 'Moved back to Active Tasks.',
+    );
+  }
+
   Future<void> deleteActivity(String activityId) async {
     final now = DateTime.now();
     final updatedList =
@@ -470,8 +594,6 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// Completes a Task or logs a Habit completion (supporting once-daily,
-  /// multi-completion, and quantity-based target tracking).
   Future<void> completeActivity(String activityId, {int quantity = 1}) async {
     final index = _snapshot.activities.indexWhere((a) => a.id == activityId);
     if (index == -1) return;
@@ -484,7 +606,6 @@ class AppController extends ChangeNotifier {
     final now = DateTime.now();
     final targetAttribute = attributeById(activity.attributeId);
 
-    // Determine XP earned based on tracking rule
     var xpToAward = activity.xpReward;
     String? partialProgressDetail;
 
@@ -540,12 +661,21 @@ class AppController extends ChangeNotifier {
 
     final updatedCompletions = [completionRecord, ..._snapshot.completions];
 
+    // Advance active World Realm Trials
+    final trialUpdate = _progressionService.advanceActiveTrials(
+      currentTrials: _snapshot.realmTrials,
+      attributeId: targetAttribute.id,
+      xpAwarded: awardResult.xpAwarded,
+      timestamp: now,
+    );
+
     var nextSnapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: awardResult.updatedCharacter,
       attributes: updatedAttributes,
       activities: updatedActivities,
       completions: updatedCompletions,
+      realmTrials: trialUpdate.trials,
     );
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
@@ -557,8 +687,10 @@ class AppController extends ChangeNotifier {
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      fallbackNoticeTag:
-          partialProgressDetail != null ? 'PROGRESS LOGGED' : 'OBJECTIVE COMPLETED',
+      newlyCompletedTrials: trialUpdate.newlyCompleted,
+      fallbackNoticeTag: partialProgressDetail != null
+          ? 'PROGRESS LOGGED'
+          : 'OBJECTIVE COMPLETED',
       fallbackNoticeMessage: partialProgressDetail != null
           ? 'Objective progress updated.'
           : 'Objective completed.',
@@ -748,12 +880,20 @@ class AppController extends ChangeNotifier {
       completedAt: now,
     );
 
+    final trialUpdate = _progressionService.advanceActiveTrials(
+      currentTrials: _snapshot.realmTrials,
+      attributeId: targetAttribute.id,
+      xpAwarded: totalXpAward,
+      timestamp: now,
+    );
+
     var nextSnapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: awardResult.updatedCharacter,
       attributes: updatedAttributes,
       grandQuests: updatedQuests,
       completions: [completionLog, ..._snapshot.completions],
+      realmTrials: trialUpdate.trials,
     );
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
@@ -765,6 +905,7 @@ class AppController extends ChangeNotifier {
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
+      newlyCompletedTrials: trialUpdate.newlyCompleted,
       fallbackNoticeTag:
           questNowComplete ? 'GRAND QUEST CLEARED' : 'MILESTONE COMPLETED',
       fallbackNoticeMessage: questNowComplete
@@ -778,7 +919,7 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // World Realm Discovery
+  // World Realm Discovery & Realm Trials
   // ---------------------------------------------------------------------------
 
   Future<void> discoverWorldRegion({
@@ -820,6 +961,96 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> acceptRealmTrial(String trialId) async {
+    final index = _snapshot.realmTrials.indexWhere((t) => t.id == trialId);
+    if (index == -1) return;
+    final trial = _snapshot.realmTrials[index];
+    if (!trial.isAvailable || !isRegionDiscovered(trial.regionId)) return;
+
+    final now = DateTime.now();
+    final updatedTrials = List<RealmTrial>.from(_snapshot.realmTrials);
+    updatedTrials[index] = trial.copyWith(
+      status: RealmTrialStatus.active,
+      acceptedAt: now,
+    );
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      realmTrials: updatedTrials,
+    );
+
+    await _persist();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'REALM TRIAL ACCEPTED',
+      message: 'Contract active: ${trial.title}.',
+      detail: 'Complete real-life objectives to advance this trial.',
+      accentColor: AppColors.cyan,
+    );
+  }
+
+  Future<void> claimRealmTrialReward(String trialId) async {
+    final index = _snapshot.realmTrials.indexWhere((t) => t.id == trialId);
+    if (index == -1) return;
+    final trial = _snapshot.realmTrials[index];
+    if (!trial.isReadyToClaim) return;
+
+    final now = DateTime.now();
+    final targetAttribute = attributeByKey(trial.rewardAttributeKey);
+
+    final awardResult = _progressionService.awardExperience(
+      character: _snapshot.character,
+      attribute: targetAttribute,
+      xpAmount: trial.rewardXp,
+      timestamp: now,
+    );
+
+    final updatedTrials = List<RealmTrial>.from(_snapshot.realmTrials);
+    updatedTrials[index] = trial.copyWith(status: RealmTrialStatus.claimed);
+
+    final updatedAttributes = _snapshot.attributes.map((attr) {
+      return attr.id == targetAttribute.id
+          ? awardResult.updatedAttribute
+          : attr;
+    }).toList();
+
+    final completionLog = ActivityCompletion(
+      id: _generateId('cmp'),
+      activityId: trial.id,
+      activityTitleSnapshot: 'Realm Trial Cleared: ${trial.title}',
+      activityType: ActivityType.task,
+      attributeId: targetAttribute.id,
+      attributeNameSnapshot: targetAttribute.name,
+      xpAwarded: trial.rewardXp,
+      completedAt: now,
+    );
+
+    var nextSnapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: awardResult.updatedCharacter,
+      attributes: updatedAttributes,
+      realmTrials: updatedTrials,
+      completions: [completionLog, ..._snapshot.completions],
+    );
+
+    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
+    nextSnapshot = milestoneCheck.snapshot;
+    _snapshot = nextSnapshot;
+
+    await _persist();
+    await _dispatchProgressionFeedback(
+      awardResult: awardResult,
+      newlyUnlockedAchievements: milestoneCheck.newAchievements,
+      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
+      newlyCompletedTrials: const [],
+      fallbackNoticeTag: 'TRIAL REWARD CLAIMED',
+      fallbackNoticeMessage: 'Realm Trial conquered.',
+      fallbackNoticeDetail:
+          '+${trial.rewardXp} XP · ${targetAttribute.name} & Character',
+      accentColor: AppColors.warning,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Overlays & Internal Helpers
   // ---------------------------------------------------------------------------
@@ -846,6 +1077,7 @@ class AppController extends ChangeNotifier {
     AppSnapshot snapshot,
     List<Achievement> newAchievements,
     List<CosmeticItem> newCosmetics,
+    List<HonorBadge> newBadges,
     bool changed,
   }) _reconcileMilestones(AppSnapshot input, DateTime now) {
     final completedMs = input.grandQuests.fold<int>(
@@ -857,6 +1089,28 @@ class AppController extends ChangeNotifier {
         .length;
     final rewardedCompletions =
         input.completions.where((c) => c.xpAwarded > 0).length;
+
+    // Calculate best streak on the candidate snapshot
+    var bestStreak = 0;
+    for (final act in input.activities) {
+      if (!act.isHabit) continue;
+      final dates = input.completions
+          .where((c) => c.activityId == act.id)
+          .map((c) => DateTime(c.completedAt.year, c.completedAt.month, c.completedAt.day))
+          .toSet();
+      if (dates.isEmpty) continue;
+      var cursor = DateTime(now.year, now.month, now.day);
+      if (!dates.contains(cursor)) {
+        cursor = cursor.subtract(const Duration(days: 1));
+        if (!dates.contains(cursor)) continue;
+      }
+      var streak = 0;
+      while (dates.contains(cursor)) {
+        streak += 1;
+        cursor = cursor.subtract(const Duration(days: 1));
+      }
+      if (streak > bestStreak) bestStreak = streak;
+    }
 
     final achEval = _progressionService.evaluateAchievements(
       currentAchievements: input.achievements,
@@ -879,16 +1133,27 @@ class AppController extends ChangeNotifier {
       timestamp: now,
     );
 
-    final changed =
-        achEval.newlyUnlocked.isNotEmpty || cosEval.newlyUnlocked.isNotEmpty;
+    final badgeEval = _progressionService.evaluateHonorBadges(
+      currentBadges: input.honorBadges,
+      trials: input.realmTrials,
+      completedQuestsCount: completedQuests,
+      bestHabitStreak: bestStreak,
+      timestamp: now,
+    );
+
+    final changed = achEval.newlyUnlocked.isNotEmpty ||
+        cosEval.newlyUnlocked.isNotEmpty ||
+        badgeEval.newlyUnlocked.isNotEmpty;
 
     return (
       snapshot: input.copyWith(
         achievements: achEval.achievements,
         cosmetics: cosEval.cosmetics,
+        honorBadges: badgeEval.badges,
       ),
       newAchievements: achEval.newlyUnlocked,
       newCosmetics: cosEval.newlyUnlocked,
+      newBadges: badgeEval.newlyUnlocked,
       changed: changed,
     );
   }
@@ -897,6 +1162,7 @@ class AppController extends ChangeNotifier {
     required ProgressionAwardResult awardResult,
     required List<Achievement> newlyUnlockedAchievements,
     required List<CosmeticItem> newlyUnlockedCosmetics,
+    required List<RealmTrial> newlyCompletedTrials,
     required String fallbackNoticeTag,
     required String fallbackNoticeMessage,
     required String fallbackNoticeDetail,
@@ -912,7 +1178,15 @@ class AppController extends ChangeNotifier {
       await _feedbackService.onObjectiveCompleted(_snapshot.settings);
     }
 
-    if (newlyUnlockedAchievements.isNotEmpty) {
+    if (newlyCompletedTrials.isNotEmpty) {
+      final firstTrial = newlyCompletedTrials.first;
+      _pushNotice(
+        tag: 'REALM TRIAL READY',
+        message: 'Trial objective fulfilled: ${firstTrial.title}.',
+        detail: 'Claim +${firstTrial.rewardXp} Bonus XP in World.',
+        accentColor: AppColors.warning,
+      );
+    } else if (newlyUnlockedAchievements.isNotEmpty) {
       final firstUnlock = newlyUnlockedAchievements.first;
       _pushNotice(
         tag: 'ACHIEVEMENT UNLOCKED',

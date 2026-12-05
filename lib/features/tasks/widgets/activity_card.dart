@@ -22,6 +22,7 @@ class ActivityCard extends StatefulWidget {
     required this.onLogQuantity,
     required this.onEdit,
     required this.onDelete,
+    this.onReopen,
   });
 
   final Activity activity;
@@ -34,6 +35,7 @@ class ActivityCard extends StatefulWidget {
   final VoidCallback onLogQuantity;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onReopen;
 
   @override
   State<ActivityCard> createState() => _ActivityCardState();
@@ -222,6 +224,7 @@ class _ActivityCardState extends State<ActivityCard> {
                           color: AppColors.surfaceCleanElevated,
                           onSelected: (value) {
                             if (value == 'edit') widget.onEdit();
+                            if (value == 'reopen') widget.onReopen?.call();
                             if (value == 'delete') widget.onDelete();
                           },
                           itemBuilder: (_) => [
@@ -233,6 +236,17 @@ class _ActivityCardState extends State<ActivityCard> {
                                     Icon(Icons.edit_outlined, size: 17),
                                     SizedBox(width: 10),
                                     Text('Edit'),
+                                  ],
+                                ),
+                              ),
+                            if (isCompletedTask && widget.onReopen != null)
+                              const PopupMenuItem(
+                                value: 'reopen',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.replay_rounded, size: 17),
+                                    SizedBox(width: 10),
+                                    Text('Re-open Task'),
                                   ],
                                 ),
                               ),

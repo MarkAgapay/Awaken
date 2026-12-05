@@ -5,9 +5,10 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../state/app_scope.dart';
 import 'widgets/fantasy_realm_map.dart';
+import 'widgets/realm_trial_card.dart';
 
-/// World destination showcasing the 2D dark-fantasy realm chart with
-/// level-gated territory discovery tied to real character progression.
+/// World destination showcasing the 2D dark-fantasy realm chart, level-gated
+/// territory discovery, and interactive real-life Realm Trials.
 class WorldScreen extends StatefulWidget {
   const WorldScreen({super.key});
 
@@ -34,7 +35,7 @@ class _WorldScreenState extends State<WorldScreen> {
       category: 'Dungeon Gate',
       requiredLevel: 3,
       description:
-          'A crackling rift beyond the outer wall. Charting this territory marks your transition from novice initiate to active challenger.',
+          'A crackling rift beyond the outer wall. Charting this territory opens higher-yield surge contracts for active challengers.',
       position: Offset(0.68, 0.58),
       icon: Icons.door_sliding_rounded,
       accentColor: AppColors.electricBlue,
@@ -45,7 +46,7 @@ class _WorldScreenState extends State<WorldScreen> {
       category: 'World Obstacle',
       requiredLevel: 7,
       description:
-          'An ancient blockade requiring sustained character progression to breach and open deeper realm territories.',
+          'An ancient blockade requiring sustained character progression to breach and conquer its endurance siege.',
       position: Offset(0.32, 0.36),
       icon: Icons.shield_rounded,
       accentColor: Color(AppColors.soulHex),
@@ -72,6 +73,15 @@ class _WorldScreenState extends State<WorldScreen> {
     final discoveredIds = controller.discoveredRegionIds;
     final isDiscovered = discoveredIds.contains(_selectedRegion.id);
     final reachable = level >= _selectedRegion.requiredLevel;
+    final regionTrials = controller.trialsForRegion(_selectedRegion.id);
+
+    // Highlight nodes that are ready to chart or have a ready-to-claim trial
+    final alertRegionIds = <String>{
+      for (final r in _regions)
+        if (!discoveredIds.contains(r.id) && level >= r.requiredLevel) r.id,
+      for (final t in controller.realmTrials)
+        if (t.isReadyToClaim) t.regionId,
+    };
 
     return Container(
       decoration: const BoxDecoration(
@@ -87,7 +97,7 @@ class _WorldScreenState extends State<WorldScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Realm Territories',
+                    'Territories & Trials',
                     style: AppTypography.titleLarge,
                   ),
                 ),
@@ -117,7 +127,7 @@ class _WorldScreenState extends State<WorldScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Raise your Character Level through Tasks and Grand Quests to unlock and chart new dark-fantasy territories.',
+              'Chart territories as your Character Level grows and accept Realm Trials driven by your real-life accomplishments.',
               style: AppTypography.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -127,6 +137,7 @@ class _WorldScreenState extends State<WorldScreen> {
               selectedRegionId: _selectedRegion.id,
               characterLevel: level,
               discoveredRegionIds: discoveredIds,
+              alertRegionIds: alertRegionIds,
               onSelectRegion: (region) {
                 setState(() => _selectedRegion = region);
               },
@@ -134,7 +145,7 @@ class _WorldScreenState extends State<WorldScreen> {
 
             const SizedBox(height: 16),
 
-            // Selected Region Inspector + Discovery action
+            // Selected Region Inspector + Chart action
             SystemFrame(
               accentColor: isDiscovered
                   ? _selectedRegion.accentColor
@@ -210,45 +221,81 @@ class _WorldScreenState extends State<WorldScreen> {
                     _selectedRegion.description,
                     style: AppTypography.bodyMedium,
                   ),
-                  const SizedBox(height: 14),
-                  if (!isDiscovered && reachable)
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          controller.discoverWorldRegion(
-                            regionId: _selectedRegion.id,
-                            regionName: _selectedRegion.name,
-                            requiredLevel: _selectedRegion.requiredLevel,
-                          );
-                        },
-                        icon: const Icon(Icons.explore_rounded, size: 18),
-                        label: Text(
-                          'CHART ${_selectedRegion.name.toUpperCase()}',
+                  if (!isDiscovered) ...[
+                    const SizedBox(height: 14),
+                    if (reachable)
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            controller.discoverWorldRegion(
+                              regionId: _selectedRegion.id,
+                              regionName: _selectedRegion.name,
+                              requiredLevel: _selectedRegion.requiredLevel,
+                            );
+                          },
+                          icon: const Icon(Icons.explore_rounded, size: 18),
+                          label: Text(
+                            'CHART ${_selectedRegion.name.toUpperCase()}',
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.abyss.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Text(
+                          'LOCKED: Reach Character Level ${_selectedRegion.requiredLevel} (currently LV. $level) to chart this territory and unlock its trials.',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ),
-                    )
-                  else
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.abyss.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.borderSubtle),
-                      ),
-                      child: Text(
-                        isDiscovered
-                            ? 'TERRITORY LOGGED: Interactive realm encounters and dungeon trials will expand inside charted territories in future phases.'
-                            : 'LOCKED: Reach Character Level ${_selectedRegion.requiredLevel} (currently LV. $level) to unlock and chart this territory.',
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
+                  ],
                 ],
               ),
             ),
+
+            if (regionTrials.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Container(
+                    width: 3,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: _selectedRegion.accentColor,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'REALM TRIALS · ${_selectedRegion.name.toUpperCase()}',
+                    style: AppTypography.systemTag.copyWith(
+                      fontSize: 10.5,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (final trial in regionTrials) ...[
+                RealmTrialCard(
+                  trial: trial,
+                  rewardAttribute:
+                      controller.attributeByKey(trial.rewardAttributeKey),
+                  isRegionCharted: isDiscovered,
+                  onAccept: () => controller.acceptRealmTrial(trial.id),
+                  onClaim: () => controller.claimRealmTrialReward(trial.id),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ],
           ],
         ),
       ),

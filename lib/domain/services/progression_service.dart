@@ -6,6 +6,8 @@ import '../../data/models/achievement.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
 import '../../data/models/cosmetic_item.dart';
+import '../../data/models/honor_badge.dart';
+import '../../data/models/realm_trial.dart';
 
 enum LevelUpTargetType {
   attribute,
@@ -297,6 +299,102 @@ class ProgressionService {
     }
 
     return (cosmetics: updated, newlyUnlocked: newlyUnlocked);
+  }
+
+  /// Advances active Realm Trials from a genuine real-life XP-earning action.
+  ({List<RealmTrial> trials, List<RealmTrial> newlyCompleted})
+      advanceActiveTrials({
+    required List<RealmTrial> currentTrials,
+    required String attributeId,
+    required int xpAwarded,
+    DateTime? timestamp,
+  }) {
+    if (xpAwarded <= 0) {
+      return (trials: currentTrials, newlyCompleted: const []);
+    }
+    final now = timestamp ?? DateTime.now();
+    final newlyCompleted = <RealmTrial>[];
+    final updated = <RealmTrial>[];
+
+    for (final trial in currentTrials) {
+      if (!trial.isActive) {
+        updated.add(trial);
+        continue;
+      }
+
+      var nextProgress = trial.currentProgress;
+      var trackedAttrs = trial.trackedAttributeIds;
+
+      switch (trial.objectiveType) {
+        case RealmTrialObjectiveType.completionsCount:
+          nextProgress += 1;
+        case RealmTrialObjectiveType.xpEarned:
+          nextProgress += xpAwarded;
+        case RealmTrialObjectiveType.distinctAttributes:
+          if (!trackedAttrs.contains(attributeId)) {
+            trackedAttrs = [...trackedAttrs, attributeId];
+          }
+          nextProgress = trackedAttrs.length;
+      }
+
+      final clamped = nextProgress.clamp(0, trial.targetValue);
+      final done = clamped >= trial.targetValue;
+      final nextTrial = trial.copyWith(
+        currentProgress: clamped,
+        trackedAttributeIds: trackedAttrs,
+        status: done ? RealmTrialStatus.completed : RealmTrialStatus.active,
+        completedAt: done ? now : null,
+      );
+      if (done) {
+        newlyCompleted.add(nextTrial);
+      }
+      updated.add(nextTrial);
+    }
+
+    return (trials: updated, newlyCompleted: newlyCompleted);
+  }
+
+  /// Evaluates purely cosmetic Honor Badges based on trials, quests, and streaks.
+  ({List<HonorBadge> badges, List<HonorBadge> newlyUnlocked})
+      evaluateHonorBadges({
+    required List<HonorBadge> currentBadges,
+    required List<RealmTrial> trials,
+    required int completedQuestsCount,
+    required int bestHabitStreak,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    final claimedBadgeIds = trials
+        .where((t) => t.isClaimed && t.rewardBadgeId != null)
+        .map((t) => t.rewardBadgeId!)
+        .toSet();
+
+    final newlyUnlocked = <HonorBadge>[];
+    final updated = <HonorBadge>[];
+
+    for (final badge in currentBadges) {
+      if (badge.isUnlocked) {
+        updated.add(badge);
+        continue;
+      }
+
+      final shouldUnlock = claimedBadgeIds.contains(badge.id) ||
+          switch (badge.id) {
+            'badge_campaign_star' => completedQuestsCount >= 1,
+            'badge_iron_streak' => bestHabitStreak >= 3,
+            _ => false,
+          };
+
+      if (shouldUnlock) {
+        final unlocked = badge.copyWith(unlockedAt: now);
+        updated.add(unlocked);
+        newlyUnlocked.add(unlocked);
+      } else {
+        updated.add(badge);
+      }
+    }
+
+    return (badges: updated, newlyUnlocked: newlyUnlocked);
   }
 
   _LevelCalculation _accumulateXp({

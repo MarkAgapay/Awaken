@@ -6,6 +6,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../data/models/achievement.dart';
 import '../../../data/models/cosmetic_item.dart';
+import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
 
 /// Collection screen housing real progression-driven Achievements,
@@ -25,13 +26,16 @@ class _CollectionScreenState extends State<CollectionScreen> {
     final controller = AppScope.of(context);
     final achievements = controller.achievements;
     final cosmetics = controller.cosmetics;
+    final badges = controller.honorBadges;
     final unlockedAch = achievements.where((a) => a.isUnlocked).length;
     final unlockedCos = cosmetics.where((c) => c.isUnlocked).length;
+    final unlockedBadges = badges.where((b) => b.isUnlocked).length;
 
     final badgeLabel = switch (_selectedTab) {
       0 => '$unlockedAch / ${achievements.length} UNLOCKED',
       1 => '${controller.unlockedTitles.length} UNLOCKED',
-      _ => '$unlockedCos / ${cosmetics.length} RELICS',
+      2 => '$unlockedCos / ${cosmetics.length} RELICS',
+      _ => '$unlockedBadges / ${badges.length} BADGES',
     };
 
     return Container(
@@ -110,6 +114,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           selected: _selectedTab == 2,
                           onTap: () => setState(() => _selectedTab = 2),
                         ),
+                        _SegmentButton(
+                          label: 'Badges',
+                          selected: _selectedTab == 3,
+                          onTap: () => setState(() => _selectedTab = 3),
+                        ),
                       ],
                     ),
                   ),
@@ -121,7 +130,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
               child: switch (_selectedTab) {
                 0 => _buildAchievementsList(achievements),
                 1 => _buildTitlesList(context),
-                _ => _buildCosmeticsCatalog(context, cosmetics),
+                2 => _buildCosmeticsCatalog(context, cosmetics),
+                _ => _buildBadgesGrid(badges),
               },
             ),
           ],
@@ -465,6 +475,95 @@ class _CollectionScreenState extends State<CollectionScreen> {
       ],
     );
   }
+
+  Widget _buildBadgesGrid(List<HonorBadge> badges) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+      itemCount: badges.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.96,
+      ),
+      itemBuilder: (context, index) {
+        final badge = badges[index];
+        final unlocked = badge.isUnlocked;
+        final accent = unlocked ? badge.color : AppColors.textMuted;
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceRpg.withValues(
+              alpha: unlocked ? 0.95 : 0.56,
+            ),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: unlocked
+                  ? accent.withValues(alpha: 0.65)
+                  : AppColors.borderSubtle,
+            ),
+            boxShadow: unlocked
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.16),
+                      blurRadius: 14,
+                      spreadRadius: -3,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent.withValues(alpha: 0.15),
+                  border: Border.all(
+                    color: accent.withValues(alpha: unlocked ? 0.8 : 0.3),
+                    width: 1.4,
+                  ),
+                ),
+                child: Icon(
+                  unlocked
+                      ? AttributeIcons.resolve(badge.iconKey)
+                      : Icons.lock_outline_rounded,
+                  size: 26,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                badge.name,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.titleSmall.copyWith(
+                  color: unlocked
+                      ? AppColors.textPrimary
+                      : AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                unlocked ? badge.description : badge.unlockRequirement,
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.caption.copyWith(
+                  fontSize: 10.5,
+                  color: unlocked ? AppColors.textSecondary : AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _SegmentButton extends StatelessWidget {
@@ -503,7 +602,7 @@ class _SegmentButton extends StatelessWidget {
             style: AppTypography.bodySmall.copyWith(
               color: selected ? AppColors.textPrimary : AppColors.textSecondary,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 12.5,
+              fontSize: 11.2,
             ),
           ),
         ),

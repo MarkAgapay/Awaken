@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/constants/attribute_icons.dart';
 import '../../../core/theme/app_colors.dart';
@@ -7,11 +8,13 @@ import '../../../core/widgets/ambient_particles.dart';
 import '../../../data/models/character_attribute.dart';
 import '../../../data/models/equipment_slot.dart';
 import '../../../state/app_scope.dart';
+import 'widgets/attribute_radar_card.dart';
 import 'widgets/attribute_status_card.dart';
 import 'widgets/character_header_card.dart';
 import 'widgets/customize_attribute_sheet.dart';
 import 'widgets/edit_character_dialog.dart';
 import 'widgets/equipment_section.dart';
+import 'widgets/system_chronicle_sheet.dart';
 
 /// Primary RPG Status Window screen displaying character level, XP,
 /// five customizable core attributes, active title, and cosmetic equipment.
@@ -75,7 +78,24 @@ class CharacterScreen extends StatelessWidget {
                           ),
                           const Spacer(),
                           IconButton(
-                            tooltip: 'System Preferences',
+                            tooltip: 'System Chronicle (7-Day Analytics)',
+                            onPressed: () => _showChronicleSheet(context),
+                            style: IconButton.styleFrom(
+                              backgroundColor:
+                                  AppColors.surfaceRpg.withValues(alpha: 0.85),
+                              side: const BorderSide(
+                                color: AppColors.borderSubtle,
+                              ),
+                            ),
+                            icon: Icon(
+                              Icons.bar_chart_rounded,
+                              size: 20,
+                              color: auraColor,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'System Preferences & Backup',
                             onPressed: () => _showSettingsSheet(context),
                             style: IconButton.styleFrom(
                               backgroundColor:
@@ -107,6 +127,15 @@ class CharacterScreen extends StatelessWidget {
                         completionsToday: controller.totalCompletionsToday,
                         auraColor: auraColor,
                         onEditIdentity: () => _showEditIdentityDialog(context),
+                      ),
+
+                      const SizedBox(height: 14),
+
+                      // Attribute Balance Pentagon Radar Chart
+                      AttributeRadarCard(
+                        attributes: attributes,
+                        progression: progression,
+                        auraColor: auraColor,
                       ),
 
                       const SizedBox(height: 22),
@@ -181,6 +210,14 @@ class CharacterScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (_) => const EditCharacterDialog(),
+    );
+  }
+
+  void _showChronicleSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const SystemChronicleSheet(),
     );
   }
 
@@ -421,6 +458,52 @@ class CharacterScreen extends StatelessWidget {
                         );
                       },
                     ),
+                    const Divider(height: 24),
+                    const Text(
+                      'OFFLINE DATA BACKUP',
+                      style: AppTypography.systemTag,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Export your full character progression as JSON or restore from a previous backup.',
+                      style: AppTypography.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final json = controller.exportBackupJson();
+                              await Clipboard.setData(ClipboardData(text: json));
+                              if (sheetContext.mounted) {
+                                Navigator.of(sheetContext).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Backup JSON copied to clipboard.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 16),
+                            label: const Text('COPY BACKUP'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              Navigator.of(sheetContext).pop();
+                              _showRestoreBackupDialog(context);
+                            },
+                            icon: const Icon(Icons.restore_rounded, size: 16),
+                            label: const Text('RESTORE'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               );
@@ -429,5 +512,71 @@ class CharacterScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  void _showRestoreBackupDialog(BuildContext context) {
+    final textController = TextEditingController();
+    String? errorText;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('SYSTEM · RESTORE', style: AppTypography.systemTag),
+                  const SizedBox(height: 6),
+                  Text('Restore Backup JSON', style: AppTypography.titleLarge),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Paste a previously exported Project Awakening JSON backup below. Current local state will be replaced upon validation.',
+                      style: AppTypography.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: textController,
+                      maxLines: 5,
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: '{"schemaVersion": 3, ...}',
+                        errorText: errorText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('CANCEL'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    final controller = AppScope.read(context);
+                    final error =
+                        await controller.importBackupJson(textController.text);
+                    if (error != null) {
+                      setDialogState(() => errorText = error);
+                    } else if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+                  child: const Text('RESTORE DATA'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    ).whenComplete(textController.dispose);
   }
 }

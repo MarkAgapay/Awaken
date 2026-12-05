@@ -37,6 +37,7 @@ class _TasksScreenState extends State<TasksScreen> {
     final activeList = controller.activeActivities;
     final completedTasks = controller.completedTaskActivities;
     final completionLogs = controller.completions;
+    final activeTrials = controller.activeRealmTrials;
 
     final filteredActive = activeList.where((activity) {
       if (_filter == _TasksFilter.habits && !activity.isHabit) return false;
@@ -120,6 +121,57 @@ class _TasksScreenState extends State<TasksScreen> {
                 ],
               ),
             ),
+
+            // Compact active Realm Trial status strip (shown only when a trial is active)
+            if (activeTrials.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Builder(
+                  builder: (_) {
+                    final topTrial = activeTrials.first;
+                    final ready = topTrial.isReadyToClaim;
+                    final accent = ready ? AppColors.warning : AppColors.cyan;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            ready
+                                ? Icons.auto_awesome_rounded
+                                : Icons.explore_rounded,
+                            size: 16,
+                            color: accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              ready
+                                  ? '${topTrial.title} complete — claim +${topTrial.rewardXp} XP in World'
+                                  : 'Active Trial: ${topTrial.title} (${topTrial.progressLabel})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
 
             // View filter bar (All / Habits / Tasks / Completed)
             SingleChildScrollView(
@@ -290,6 +342,7 @@ class _TasksScreenState extends State<TasksScreen> {
               onComplete: () async {},
               onLogQuantity: () {},
               onEdit: () {},
+              onReopen: () => controller.reopenCompletedTask(task.id),
               onDelete: () => _confirmDelete(context, task),
             ),
             const SizedBox(height: 10),
