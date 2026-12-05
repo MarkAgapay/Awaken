@@ -1,0 +1,511 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../data/models/activity.dart';
+import '../../../data/models/activity_completion.dart';
+import '../../../state/app_scope.dart';
+import 'widgets/activity_card.dart';
+import 'widgets/activity_form_sheet.dart';
+import 'widgets/completion_history_tile.dart';
+
+enum _TasksFilter {
+  all,
+  habits,
+  tasks,
+  completed,
+}
+
+/// Primary productivity screen for creating, managing, and completing
+/// real-life Habits and Tasks.
+///
+/// Designed with the clean, organized Productivity visual personality:
+/// fast navigation, high contrast, minimal visual noise, immediate XP feedback.
+class TasksScreen extends StatefulWidget {
+  const TasksScreen({super.key});
+
+  @override
+  State<TasksScreen> createState() => _TasksScreenState();
+}
+
+class _TasksScreenState extends State<TasksScreen> {
+  _TasksFilter _filter = _TasksFilter.all;
+  String? _attributeFilterId;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final attributes = controller.attributes;
+    final activeList = controller.activeActivities;
+    final completedTasks = controller.completedTaskActivities;
+    final completionLogs = controller.completions;
+
+    final filteredActive = activeList.where((activity) {
+      if (_filter == _TasksFilter.habits && !activity.isHabit) return false;
+      if (_filter == _TasksFilter.tasks && !activity.isTask) return false;
+      if (_attributeFilterId != null &&
+          activity.attributeId != _attributeFilterId) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final filteredCompletedTasks = completedTasks.where((activity) {
+      if (_attributeFilterId != null &&
+          activity.attributeId != _attributeFilterId) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final filteredLogs = completionLogs.where((log) {
+      if (_attributeFilterId != null &&
+          log.attributeId != _attributeFilterId) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openActivityForm(context),
+        backgroundColor: AppColors.electricBlue,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 4,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text(
+          'New Activity',
+          style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.4),
+        ),
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Clean Productivity Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Tasks & Habits', style: AppTypography.titleLarge),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${activeList.length} active · +${controller.xpEarnedToday} XP earned today',
+                          style: AppTypography.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceClean,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.borderSubtle),
+                    ),
+                    child: Text(
+                      'LV. ${controller.character.level}',
+                      style: AppTypography.statValue.copyWith(
+                        color: AppColors.cyan,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // View filter bar (All / Habits / Tasks / Completed)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  _FilterTab(
+                    label: 'All Active',
+                    count: activeList.length,
+                    selected: _filter == _TasksFilter.all,
+                    onTap: () => setState(() => _filter = _TasksFilter.all),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterTab(
+                    label: 'Habits',
+                    count: activeList.where((a) => a.isHabit).length,
+                    selected: _filter == _TasksFilter.habits,
+                    onTap: () => setState(() => _filter = _TasksFilter.habits),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterTab(
+                    label: 'Tasks',
+                    count: activeList.where((a) => a.isTask).length,
+                    selected: _filter == _TasksFilter.tasks,
+                    onTap: () => setState(() => _filter = _TasksFilter.tasks),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterTab(
+                    label: 'Completed',
+                    count: completionLogs.length,
+                    selected: _filter == _TasksFilter.completed,
+                    onTap: () =>
+                        setState(() => _filter = _TasksFilter.completed),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Attribute filter chips
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  _AttributeFilterPill(
+                    label: 'All Attributes',
+                    color: AppColors.cyan,
+                    selected: _attributeFilterId == null,
+                    onTap: () => setState(() => _attributeFilterId = null),
+                  ),
+                  for (final attr in attributes) ...[
+                    const SizedBox(width: 8),
+                    _AttributeFilterPill(
+                      label: attr.name,
+                      color: attr.color,
+                      selected: _attributeFilterId == attr.id,
+                      onTap: () => setState(() {
+                        _attributeFilterId =
+                            _attributeFilterId == attr.id ? null : attr.id;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Activity list or Completed history
+            Expanded(
+              child: _filter == _TasksFilter.completed
+                  ? _buildCompletedView(
+                      context,
+                      filteredCompletedTasks,
+                      filteredLogs,
+                    )
+                  : _buildActiveView(context, filteredActive),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveView(BuildContext context, List<Activity> items) {
+    final controller = AppScope.of(context);
+
+    if (items.isEmpty) {
+      final hasFilter = _attributeFilterId != null || _filter != _TasksFilter.all;
+      return _EmptyState(
+        icon: Icons.bolt_rounded,
+        title: hasFilter ? 'No matching objectives' : 'No objectives registered yet',
+        message: hasFilter
+            ? 'Adjust your filter or register a new activity under this category.'
+            : 'Create your first Habit or Task to start earning real XP for your Character and Core Attributes.',
+        actionLabel: 'Register First Objective',
+        onAction: () => _openActivityForm(context),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final activity = items[index];
+        final attribute = controller.attributeById(activity.attributeId);
+        return ActivityCard(
+          activity: activity,
+          attribute: attribute,
+          completionsToday:
+              controller.completionsTodayForActivity(activity.id),
+          onComplete: () => controller.completeActivity(activity.id),
+          onEdit: () => _openActivityForm(context, existing: activity),
+          onDelete: () => _confirmDelete(context, activity),
+        );
+      },
+    );
+  }
+
+  Widget _buildCompletedView(
+    BuildContext context,
+    List<Activity> completedTasks,
+    List<ActivityCompletion> logs,
+  ) {
+    final controller = AppScope.of(context);
+
+    if (completedTasks.isEmpty && logs.isEmpty) {
+      return const _EmptyState(
+        icon: Icons.history_rounded,
+        title: 'No completed objectives yet',
+        message:
+            'Completed tasks and logged habit completions will be recorded here permanently.',
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      children: [
+        if (completedTasks.isNotEmpty) ...[
+          Text(
+            'CLEARED TASKS (${completedTasks.length})',
+            style: AppTypography.caption.copyWith(
+              letterSpacing: 1.2,
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final task in completedTasks) ...[
+            ActivityCard(
+              activity: task,
+              attribute: controller.attributeById(task.attributeId),
+              completionsToday: 0,
+              onComplete: () async {},
+              onEdit: () {},
+              onDelete: () => _confirmDelete(context, task),
+            ),
+            const SizedBox(height: 10),
+          ],
+          const SizedBox(height: 8),
+        ],
+        if (logs.isNotEmpty) ...[
+          Text(
+            'XP COMPLETION LOG (${logs.length})',
+            style: AppTypography.caption.copyWith(
+              letterSpacing: 1.2,
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final log in logs) ...[
+            CompletionHistoryTile(
+              completion: log,
+              attributeColor: controller.attributeById(log.attributeId).color,
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ],
+    );
+  }
+
+  void _openActivityForm(BuildContext context, {Activity? existing}) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ActivityFormSheet(existingActivity: existing),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context, Activity activity) async {
+    final controller = AppScope.read(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Remove Objective?'),
+          content: Text(
+            'Remove "${activity.title}"? Any XP you have already earned from this activity will be preserved.',
+            style: AppTypography.bodyMedium,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('REMOVE'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      await controller.deleteActivity(activity.id);
+    }
+  }
+}
+
+class _FilterTab extends StatelessWidget {
+  const _FilterTab({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.electricBlue.withValues(alpha: 0.22)
+              : AppColors.surfaceClean,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? AppColors.cyan : AppColors.borderSubtle,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: AppTypography.bodySmall.copyWith(
+                color: selected
+                    ? AppColors.textPrimary
+                    : AppColors.textSecondary,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: AppTypography.caption.copyWith(
+                color: selected ? AppColors.cyan : AppColors.textMuted,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AttributeFilterPill extends StatelessWidget {
+  const _AttributeFilterPill({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? color.withValues(alpha: 0.8)
+                : AppColors.borderSubtle,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.caption.copyWith(
+            color: selected ? color : AppColors.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: AppColors.surfaceClean,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.borderSubtle),
+              ),
+              child: Icon(icon, size: 28, color: AppColors.cyan),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: AppTypography.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySmall,
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                onPressed: onAction,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

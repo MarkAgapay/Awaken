@@ -1,0 +1,271 @@
+import 'package:flutter/material.dart';
+
+import '../../core/constants/progression_config.dart';
+import '../../core/theme/app_colors.dart';
+import '../../data/models/achievement.dart';
+import '../../data/models/character_attribute.dart';
+import '../../data/models/character_profile.dart';
+
+enum LevelUpTargetType {
+  attribute,
+  character,
+}
+
+/// Reusable event payload driving the cinematic System Level-Up presentation.
+class LevelUpEvent {
+  const LevelUpEvent({
+    required this.targetType,
+    required this.targetName,
+    required this.previousLevel,
+    required this.newLevel,
+    required this.currentXp,
+    required this.xpRequiredForNext,
+    required this.accentColor,
+    required this.iconKey,
+    required this.systemHeadline,
+    required this.systemMessage,
+    this.attributeId,
+  });
+
+  final LevelUpTargetType targetType;
+  final String targetName;
+  final int previousLevel;
+  final int newLevel;
+  final int currentXp;
+  final int xpRequiredForNext;
+  final Color accentColor;
+  final String iconKey;
+  final String systemHeadline;
+  final String systemMessage;
+  final String? attributeId;
+
+  int get levelsGained => newLevel - previousLevel;
+}
+
+/// Output of applying an XP reward to both an attribute and the overall character.
+class ProgressionAwardResult {
+  const ProgressionAwardResult({
+    required this.updatedCharacter,
+    required this.updatedAttribute,
+    required this.xpAwarded,
+    required this.levelUpEvents,
+  });
+
+  final CharacterProfile updatedCharacter;
+  final CharacterAttribute updatedAttribute;
+  final int xpAwarded;
+  final List<LevelUpEvent> levelUpEvents;
+
+  bool get hasLevelUps => levelUpEvents.isNotEmpty;
+}
+
+class _LevelCalculation {
+  const _LevelCalculation({
+    required this.level,
+    required this.currentXp,
+    required this.totalXp,
+  });
+
+  final int level;
+  final int currentXp;
+  final int totalXp;
+}
+
+/// Centralized progression engine.
+///
+/// Handles all XP thresholds, overflow/carryover, multi-level jumps,
+/// independent character/attribute progression, and milestone evaluation.
+/// Earned XP and levels can never decrease.
+class ProgressionService {
+  const ProgressionService();
+
+  int characterXpToNextLevel(int level) {
+    return ProgressionConfig.characterXpForNextLevel(level);
+  }
+
+  int attributeXpToNextLevel(int level) {
+    return ProgressionConfig.attributeXpForNextLevel(level);
+  }
+
+  double characterProgressRatio(CharacterProfile character) {
+    final needed = characterXpToNextLevel(character.level);
+    if (needed <= 0) return 0;
+    return (character.currentXp / needed).clamp(0.0, 1.0);
+  }
+
+  double attributeProgressRatio(CharacterAttribute attribute) {
+    final needed = attributeXpToNextLevel(attribute.level);
+    if (needed <= 0) return 0;
+    return (attribute.currentXp / needed).clamp(0.0, 1.0);
+  }
+
+  String characterRankLabel(CharacterProfile character) {
+    return ProgressionConfig.rankLabelForLevel(character.level);
+  }
+
+  /// Awards [xpAmount] simultaneously to [attribute] and [character].
+  ///
+  /// Handles single and multi-level jumps with accurate XP carryover.
+  /// Non-positive XP amounts are safely ignored so progression never regresses.
+  ProgressionAwardResult awardExperience({
+    required CharacterProfile character,
+    required CharacterAttribute attribute,
+    required int xpAmount,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    if (xpAmount <= 0) {
+      return ProgressionAwardResult(
+        updatedCharacter: character,
+        updatedAttribute: attribute,
+        xpAwarded: 0,
+        levelUpEvents: const [],
+      );
+    }
+
+    final attrCalc = _accumulateXp(
+      startLevel: attribute.level,
+      startCurrentXp: attribute.currentXp,
+      startTotalXp: attribute.totalXp,
+      xpToAdd: xpAmount,
+      thresholdForLevel: attributeXpToNextLevel,
+    );
+
+    final charCalc = _accumulateXp(
+      startLevel: character.level,
+      startCurrentXp: character.currentXp,
+      startTotalXp: character.totalXp,
+      xpToAdd: xpAmount,
+      thresholdForLevel: characterXpToNextLevel,
+    );
+
+    final updatedAttribute = attribute.copyWith(
+      level: attrCalc.level,
+      currentXp: attrCalc.currentXp,
+      totalXp: attrCalc.totalXp,
+      updatedAt: now,
+    );
+
+    final updatedCharacter = character.copyWith(
+      level: charCalc.level,
+      currentXp: charCalc.currentXp,
+      totalXp: charCalc.totalXp,
+      updatedAt: now,
+    );
+
+    final events = <LevelUpEvent>[];
+
+    if (updatedAttribute.level > attribute.level) {
+      events.add(
+        LevelUpEvent(
+          targetType: LevelUpTargetType.attribute,
+          targetName: updatedAttribute.name,
+          attributeId: updatedAttribute.id,
+          previousLevel: attribute.level,
+          newLevel: updatedAttribute.level,
+          currentXp: updatedAttribute.currentXp,
+          xpRequiredForNext: attributeXpToNextLevel(updatedAttribute.level),
+          accentColor: updatedAttribute.color,
+          iconKey: updatedAttribute.iconKey,
+          systemHeadline: 'ATTRIBUTE LEVEL UP',
+          systemMessage: '${updatedAttribute.name} has increased.',
+        ),
+      );
+    }
+
+    if (updatedCharacter.level > character.level) {
+      events.add(
+        LevelUpEvent(
+          targetType: LevelUpTargetType.character,
+          targetName: updatedCharacter.name,
+          previousLevel: character.level,
+          newLevel: updatedCharacter.level,
+          currentXp: updatedCharacter.currentXp,
+          xpRequiredForNext: characterXpToNextLevel(updatedCharacter.level),
+          accentColor: AppColors.cyan,
+          iconKey: 'achievement',
+          systemHeadline: 'LEVEL UP',
+          systemMessage: 'Character level increased.',
+        ),
+      );
+    }
+
+    return ProgressionAwardResult(
+      updatedCharacter: updatedCharacter,
+      updatedAttribute: updatedAttribute,
+      xpAwarded: xpAmount,
+      levelUpEvents: events,
+    );
+  }
+
+  /// Evaluates real progression state against cosmetic achievements and returns
+  /// both the updated list and any newly unlocked achievements.
+  ({List<Achievement> achievements, List<Achievement> newlyUnlocked})
+      evaluateAchievements({
+    required List<Achievement> currentAchievements,
+    required CharacterProfile character,
+    required List<CharacterAttribute> attributes,
+    required int totalCompletions,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    final newlyUnlocked = <Achievement>[];
+    final updated = <Achievement>[];
+
+    final maxAttributeLevel = attributes.fold<int>(
+      1,
+      (maxLv, attr) => attr.level > maxLv ? attr.level : maxLv,
+    );
+
+    for (final achievement in currentAchievements) {
+      if (achievement.isUnlocked) {
+        updated.add(achievement);
+        continue;
+      }
+
+      final shouldUnlock = switch (achievement.id) {
+        'ach_first_completion' => totalCompletions >= 1,
+        'ach_attribute_lv2' => maxAttributeLevel >= 2,
+        'ach_char_lv2' => character.level >= 2,
+        'ach_five_completions' => totalCompletions >= 5,
+        'ach_char_lv5' => character.level >= 5,
+        _ => false,
+      };
+
+      if (shouldUnlock) {
+        final unlocked = achievement.copyWith(unlockedAt: now);
+        updated.add(unlocked);
+        newlyUnlocked.add(unlocked);
+      } else {
+        updated.add(achievement);
+      }
+    }
+
+    return (achievements: updated, newlyUnlocked: newlyUnlocked);
+  }
+
+  _LevelCalculation _accumulateXp({
+    required int startLevel,
+    required int startCurrentXp,
+    required int startTotalXp,
+    required int xpToAdd,
+    required int Function(int level) thresholdForLevel,
+  }) {
+    var level = startLevel < 1 ? 1 : startLevel;
+    var currentXp = (startCurrentXp < 0 ? 0 : startCurrentXp) + xpToAdd;
+    final totalXp = (startTotalXp < 0 ? 0 : startTotalXp) + xpToAdd;
+
+    var requiredXp = thresholdForLevel(level);
+    while (requiredXp > 0 && currentXp >= requiredXp) {
+      currentXp -= requiredXp;
+      level += 1;
+      requiredXp = thresholdForLevel(level);
+    }
+
+    return _LevelCalculation(
+      level: level,
+      currentXp: currentXp,
+      totalXp: totalXp,
+    );
+  }
+}
