@@ -211,6 +211,8 @@ class ProgressionService {
     required int completedMilestonesCount,
     required int completedQuestsCount,
     required int discoveredRegionsCount,
+    required int dailyDirectivesCleared,
+    required int totalFocusMinutes,
     DateTime? timestamp,
   }) {
     final now = timestamp ?? DateTime.now();
@@ -237,6 +239,8 @@ class ProgressionService {
         'ach_first_milestone' => completedMilestonesCount >= 1,
         'ach_first_quest' => completedQuestsCount >= 1,
         'ach_realm_explorer' => discoveredRegionsCount >= 2,
+        'ach_daily_clear' => dailyDirectivesCleared >= 1,
+        'ach_focus_initiate' => totalFocusMinutes >= 1,
         _ => false,
       };
 
@@ -261,6 +265,7 @@ class ProgressionService {
     required int totalCompletions,
     required int completedQuestsCount,
     required int discoveredRegionsCount,
+    required int dailyDirectivesCleared,
     DateTime? timestamp,
   }) {
     final now = timestamp ?? DateTime.now();
@@ -286,6 +291,7 @@ class ProgressionService {
         'cos_aura_violet' => character.level >= 5,
         'cos_weapon_sovereign_lance' => completedQuestsCount >= 1,
         'cos_cloak_horizon_shroud' => discoveredRegionsCount >= 2,
+        'cos_aura_sovereign_gold' => dailyDirectivesCleared >= 1,
         _ => false,
       };
 

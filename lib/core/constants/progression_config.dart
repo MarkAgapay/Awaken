@@ -1,3 +1,17 @@
+class RankTier {
+  const RankTier({
+    required this.code,
+    required this.title,
+    required this.minLevel,
+  });
+
+  final String code;
+  final String title;
+  final int minLevel;
+
+  String get fullLabel => '$code · $title';
+}
+
 /// Centralized progression curves and tuning constants.
 ///
 /// Adjust these formulas in one place to rebalance the entire application's
@@ -10,13 +24,16 @@ abstract final class ProgressionConfig {
 
   static const List<int> xpQuickPresets = [10, 20, 35, 50, 100];
 
+  static const List<RankTier> rankTiers = [
+    RankTier(code: 'E-RANK', title: 'AWAKENED', minLevel: 1),
+    RankTier(code: 'D-RANK', title: 'INITIATE', minLevel: 5),
+    RankTier(code: 'C-RANK', title: 'WARDEN', minLevel: 12),
+    RankTier(code: 'B-RANK', title: 'ASCENDANT', minLevel: 22),
+    RankTier(code: 'A-RANK', title: 'VANGUARD', minLevel: 35),
+    RankTier(code: 'S-RANK', title: 'SOVEREIGN', minLevel: 50),
+  ];
+
   /// XP required to advance from [level] to [level + 1] for overall Character.
-  ///
-  /// Early levels feel responsive and rewarding:
-  /// Lv 1 -> 2: 100 XP
-  /// Lv 2 -> 3: 165 XP
-  /// Lv 3 -> 4: 250 XP
-  /// Lv 4 -> 5: 355 XP
   static int characterXpForNextLevel(int level) {
     final safeLevel = level < 1 ? 1 : level;
     final step = safeLevel - 1;
@@ -24,24 +41,27 @@ abstract final class ProgressionConfig {
   }
 
   /// XP required to advance from [level] to [level + 1] for an individual Attribute.
-  ///
-  /// Lv 1 -> 2: 60 XP
-  /// Lv 2 -> 3: 100 XP
-  /// Lv 3 -> 4: 150 XP
-  /// Lv 4 -> 5: 210 XP
   static int attributeXpForNextLevel(int level) {
     final safeLevel = level < 1 ? 1 : level;
     final step = safeLevel - 1;
     return 60 + (step * 35) + (step * step * 5);
   }
 
-  /// Atmospheric original rank classification derived from Character Level.
+  static RankTier rankTierForLevel(int level) {
+    for (var i = rankTiers.length - 1; i >= 0; i--) {
+      if (level >= rankTiers[i].minLevel) return rankTiers[i];
+    }
+    return rankTiers.first;
+  }
+
+  static RankTier? nextRankTierForLevel(int level) {
+    for (final tier in rankTiers) {
+      if (tier.minLevel > level) return tier;
+    }
+    return null;
+  }
+
   static String rankLabelForLevel(int level) {
-    if (level >= 50) return 'S-RANK · SOVEREIGN';
-    if (level >= 35) return 'A-RANK · VANGUARD';
-    if (level >= 22) return 'B-RANK · ASCENDANT';
-    if (level >= 12) return 'C-RANK · WARDEN';
-    if (level >= 5) return 'D-RANK · INITIATE';
-    return 'E-RANK · AWAKENED';
+    return rankTierForLevel(level).fullLabel;
   }
 }

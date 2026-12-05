@@ -13,6 +13,7 @@ import '../../data/models/app_snapshot.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
 import '../../data/models/cosmetic_item.dart';
+import '../../data/models/daily_directive.dart';
 import '../../data/models/equipment_slot.dart';
 import '../../data/models/grand_quest.dart';
 import '../../data/models/honor_badge.dart';
@@ -81,7 +82,66 @@ class AppController extends ChangeNotifier {
       List.unmodifiable(_snapshot.discoveredRegionIds);
   List<RealmTrial> get realmTrials => List.unmodifiable(_snapshot.realmTrials);
   List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
+  int get totalFocusMinutes => _snapshot.totalFocusMinutes;
+  int get dailyDirectivesCleared => _snapshot.dailyDirectivesCleared;
   SystemSettings get settings => _snapshot.settings;
+
+  DailyDirectiveState get dailyDirective {
+    final todayKey = DailyDirectiveState.dateKeyFor(DateTime.now());
+    if (_snapshot.dailyDirective.dateKey != todayKey) {
+      return DailyDirectiveState.forDate(DateTime.now());
+    }
+    return _snapshot.dailyDirective;
+  }
+
+  /// Counts today's genuine activity/quest completions (excluding directive rewards)
+  /// so Daily Directives cannot self-trigger.
+  int get _directiveEligibleCompletionsToday {
+    final now = DateTime.now();
+    return _snapshot.completions.where((c) {
+      return _isSameDay(c.completedAt, now) &&
+          c.xpAwarded > 0 &&
+          !c.activityId.startsWith('daily_');
+    }).length;
+  }
+
+  int get _directiveEligibleXpToday {
+    final now = DateTime.now();
+    return _snapshot.completions
+        .where(
+          (c) =>
+              _isSameDay(c.completedAt, now) &&
+              !c.activityId.startsWith('daily_'),
+        )
+        .fold<int>(0, (sum, c) => sum + c.xpAwarded);
+  }
+
+  int dailyDirectiveProgressFor(DailyDirectiveItem item) {
+    final raw = switch (item.objectiveType) {
+      DailyObjectiveType.completionsToday => _directiveEligibleCompletionsToday,
+      DailyObjectiveType.xpToday => _directiveEligibleXpToday,
+    };
+    return raw.clamp(0, item.targetValue);
+  }
+
+  bool isDailyItemReadyToClaim(DailyDirectiveItem item) {
+    return !item.isClaimed && dailyDirectiveProgressFor(item) >= item.targetValue;
+  }
+
+  bool get isDailyFullClearReady {
+    final state = dailyDirective;
+    return state.allItemsClaimed && !state.fullClearClaimed;
+  }
+
+  int get claimableDailyDirectiveCount {
+    final state = dailyDirective;
+    var count = 0;
+    for (final item in state.items) {
+      if (isDailyItemReadyToClaim(item)) count += 1;
+    }
+    if (isDailyFullClearReady) count += 1;
+    return count;
+  }
 
   LevelUpEvent? get activeLevelUp => _activeLevelUp;
   SystemNotice? get activeNotice => _activeNotice;
@@ -475,6 +535,7 @@ class AppController extends ChangeNotifier {
     required String attributeId,
     required int xpReward,
     TrackingRule? trackingRule,
+    DateTime? dueDate,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
@@ -492,6 +553,7 @@ class AppController extends ChangeNotifier {
       trackingRule: trackingRule ?? TrackingRule.defaultFor(type),
       status: ActivityStatus.active,
       completionCount: 0,
+      dueDate: type == ActivityType.task ? dueDate : null,
       createdAt: now,
       updatedAt: now,
     );
@@ -521,6 +583,8 @@ class AppController extends ChangeNotifier {
     required String attributeId,
     required int xpReward,
     TrackingRule? trackingRule,
+    DateTime? dueDate,
+    bool clearDueDate = false,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
@@ -537,6 +601,8 @@ class AppController extends ChangeNotifier {
         attributeId: attributeId,
         xpReward: safeXp,
         trackingRule: trackingRule ?? activity.trackingRule,
+        dueDate: type == ActivityType.task ? dueDate : null,
+        clearDueDate: clearDueDate || type == ActivityType.habit,
         updatedAt: now,
       );
     }).toList();
@@ -1052,6 +1118,183 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
+  // Daily System Directives & Focus Chamber
+  // ---------------------------------------------------------------------------
+
+  Future<void> claimDailyDirectiveItem(String itemId) async {
+    final now = DateTime.now();
+    final currentDirective = dailyDirective;
+    final idx = currentDirective.items.indexWhere((i) => i.id == itemId);
+    if (idx == -1) return;
+    final item = currentDirective.items[idx];
+    if (!isDailyItemReadyToClaim(item)) return;
+
+    final targetAttribute = attributeByKey(item.rewardAttributeKey);
+    final awardResult = _progressionService.awardExperience(
+      character: _snapshot.character,
+      attribute: targetAttribute,
+      xpAmount: item.rewardXp,
+      timestamp: now,
+    );
+
+    final updatedItems = List<DailyDirectiveItem>.from(currentDirective.items);
+    updatedItems[idx] = item.copyWith(isClaimed: true);
+    final updatedDirective = currentDirective.copyWith(items: updatedItems);
+
+    final updatedAttributes = _snapshot.attributes.map((attr) {
+      return attr.id == targetAttribute.id
+          ? awardResult.updatedAttribute
+          : attr;
+    }).toList();
+
+    final log = ActivityCompletion(
+      id: _generateId('cmp'),
+      activityId: 'daily_${item.id}',
+      activityTitleSnapshot: 'Daily Directive: ${item.title}',
+      activityType: ActivityType.task,
+      attributeId: targetAttribute.id,
+      attributeNameSnapshot: targetAttribute.name,
+      xpAwarded: item.rewardXp,
+      completedAt: now,
+    );
+
+    var nextSnapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: awardResult.updatedCharacter,
+      attributes: updatedAttributes,
+      dailyDirective: updatedDirective,
+      completions: [log, ..._snapshot.completions],
+    );
+
+    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
+    nextSnapshot = milestoneCheck.snapshot;
+    _snapshot = nextSnapshot;
+
+    await _persist();
+    await _dispatchProgressionFeedback(
+      awardResult: awardResult,
+      newlyUnlockedAchievements: milestoneCheck.newAchievements,
+      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
+      newlyCompletedTrials: const [],
+      fallbackNoticeTag: 'DIRECTIVE CLAIMED',
+      fallbackNoticeMessage: 'Daily directive reward acquired.',
+      fallbackNoticeDetail:
+          '+${item.rewardXp} XP · ${targetAttribute.name} & Character',
+      accentColor: targetAttribute.color,
+    );
+  }
+
+  Future<void> claimDailyFullClearBonus() async {
+    final now = DateTime.now();
+    final currentDirective = dailyDirective;
+    if (!currentDirective.allItemsClaimed || currentDirective.fullClearClaimed) {
+      return;
+    }
+
+    final targetAttribute = attributeByKey('achievement');
+    final awardResult = _progressionService.awardExperience(
+      character: _snapshot.character,
+      attribute: targetAttribute,
+      xpAmount: currentDirective.fullClearBonusXp,
+      timestamp: now,
+    );
+
+    final updatedAttributes = _snapshot.attributes.map((attr) {
+      return attr.id == targetAttribute.id
+          ? awardResult.updatedAttribute
+          : attr;
+    }).toList();
+
+    final log = ActivityCompletion(
+      id: _generateId('cmp'),
+      activityId: 'daily_full_clear',
+      activityTitleSnapshot: 'Daily Directive Full Clear Bonus',
+      activityType: ActivityType.task,
+      attributeId: targetAttribute.id,
+      attributeNameSnapshot: targetAttribute.name,
+      xpAwarded: currentDirective.fullClearBonusXp,
+      completedAt: now,
+    );
+
+    var nextSnapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: awardResult.updatedCharacter,
+      attributes: updatedAttributes,
+      dailyDirective: currentDirective.copyWith(fullClearClaimed: true),
+      dailyDirectivesCleared: _snapshot.dailyDirectivesCleared + 1,
+      completions: [log, ..._snapshot.completions],
+    );
+
+    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
+    nextSnapshot = milestoneCheck.snapshot;
+    _snapshot = nextSnapshot;
+
+    await _persist();
+    await _dispatchProgressionFeedback(
+      awardResult: awardResult,
+      newlyUnlockedAchievements: milestoneCheck.newAchievements,
+      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
+      newlyCompletedTrials: const [],
+      fallbackNoticeTag: 'DAILY DIRECTIVE CLEARED',
+      fallbackNoticeMessage: 'All daily directives completed.',
+      fallbackNoticeDetail:
+          '+${currentDirective.fullClearBonusXp} Full-Clear Bonus XP acquired.',
+      accentColor: AppColors.warning,
+    );
+  }
+
+  Future<void> completeFocusSession({
+    required String activityId,
+    required int minutesFocused,
+    required bool completeObjective,
+  }) async {
+    final safeMinutes = minutesFocused < 1 ? 1 : minutesFocused;
+    final now = DateTime.now();
+
+    var nextSnapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      totalFocusMinutes: _snapshot.totalFocusMinutes + safeMinutes,
+    );
+
+    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
+    _snapshot = milestoneCheck.snapshot;
+    await _persist();
+
+    if (completeObjective) {
+      final activity =
+          _snapshot.activities.where((a) => a.id == activityId).firstOrNull;
+      var qty = 1;
+      if (activity != null &&
+          activity.isHabit &&
+          activity.trackingRule.mode == TrackingMode.quantityBased) {
+        final unit = (activity.trackingRule.unitLabel ?? '').toLowerCase();
+        if (unit.contains('min')) {
+          qty = safeMinutes;
+        }
+      }
+      await completeActivity(activityId, quantity: qty);
+    } else {
+      await _feedbackService.onObjectiveCompleted(_snapshot.settings);
+      if (milestoneCheck.newAchievements.isNotEmpty) {
+        final first = milestoneCheck.newAchievements.first;
+        _pushNotice(
+          tag: 'ACHIEVEMENT UNLOCKED',
+          message: 'Focus session logged ($safeMinutes min).',
+          detail: '${first.title} · Title "${first.rewardTitle}"',
+          accentColor: AppColors.warning,
+        );
+      } else {
+        _pushNotice(
+          tag: 'FOCUS CHAMBER',
+          message: 'Focus session recorded.',
+          detail: '+$safeMinutes min added to System Chronicle.',
+          accentColor: activeAuraColor,
+        );
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Overlays & Internal Helpers
   // ---------------------------------------------------------------------------
 
@@ -1120,6 +1363,8 @@ class AppController extends ChangeNotifier {
       completedMilestonesCount: completedMs,
       completedQuestsCount: completedQuests,
       discoveredRegionsCount: input.discoveredRegionIds.length,
+      dailyDirectivesCleared: input.dailyDirectivesCleared,
+      totalFocusMinutes: input.totalFocusMinutes,
       timestamp: now,
     );
 
@@ -1130,6 +1375,7 @@ class AppController extends ChangeNotifier {
       totalCompletions: rewardedCompletions,
       completedQuestsCount: completedQuests,
       discoveredRegionsCount: input.discoveredRegionIds.length,
+      dailyDirectivesCleared: input.dailyDirectivesCleared,
       timestamp: now,
     );
 

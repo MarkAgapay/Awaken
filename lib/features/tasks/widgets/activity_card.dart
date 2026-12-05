@@ -22,6 +22,7 @@ class ActivityCard extends StatefulWidget {
     required this.onLogQuantity,
     required this.onEdit,
     required this.onDelete,
+    this.onStartFocus,
     this.onReopen,
   });
 
@@ -35,6 +36,7 @@ class ActivityCard extends StatefulWidget {
   final VoidCallback onLogQuantity;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onStartFocus;
   final VoidCallback? onReopen;
 
   @override
@@ -185,6 +187,10 @@ class _ActivityCardState extends State<ActivityCard> {
                                         ],
                                       ),
                                     ),
+                                  if (activity.isTask &&
+                                      !isCompletedTask &&
+                                      activity.dueDate != null)
+                                    _DueDateChip(dueDate: activity.dueDate!),
                                 ],
                               ),
                               const SizedBox(height: 5),
@@ -223,11 +229,23 @@ class _ActivityCardState extends State<ActivityCard> {
                           ),
                           color: AppColors.surfaceCleanElevated,
                           onSelected: (value) {
+                            if (value == 'focus') widget.onStartFocus?.call();
                             if (value == 'edit') widget.onEdit();
                             if (value == 'reopen') widget.onReopen?.call();
                             if (value == 'delete') widget.onDelete();
                           },
                           itemBuilder: (_) => [
+                            if (!isCompletedTask && widget.onStartFocus != null)
+                              const PopupMenuItem(
+                                value: 'focus',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.timer_outlined, size: 17, color: AppColors.cyan),
+                                    SizedBox(width: 10),
+                                    Text('Focus Chamber'),
+                                  ],
+                                ),
+                              ),
                             if (!isCompletedTask)
                               const PopupMenuItem(
                                 value: 'edit',
@@ -340,6 +358,23 @@ class _ActivityCardState extends State<ActivityCard> {
                           ),
                         ),
                         const Spacer(),
+                        if (!isCompletedTask &&
+                            !widget.isDoneTodayOnce &&
+                            widget.onStartFocus != null) ...[
+                          IconButton(
+                            tooltip: 'Start Focus Session',
+                            onPressed: widget.onStartFocus,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.all(6),
+                            constraints: const BoxConstraints(),
+                            icon: const Icon(
+                              Icons.timer_outlined,
+                              size: 19,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         if (isCompletedTask)
                           const _DoneBadge(label: 'Cleared')
                         else if (widget.isDoneTodayOnce)
@@ -369,6 +404,56 @@ class _ActivityCardState extends State<ActivityCard> {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DueDateChip extends StatelessWidget {
+  const _DueDateChip({required this.dueDate});
+
+  final DateTime dueDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final diff = dueDay.difference(today).inDays;
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    final label = switch (diff) {
+      < 0 => 'Due ${months[dueDay.month - 1]} ${dueDay.day}',
+      0 => 'Due Today',
+      1 => 'Tomorrow',
+      _ => '${months[dueDay.month - 1]} ${dueDay.day}',
+    };
+    final chipColor = diff <= 0 ? AppColors.warning : AppColors.textSecondary;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: chipColor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.event_outlined, size: 10.5, color: chipColor),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: AppTypography.caption.copyWith(
+              fontSize: 10,
+              color: chipColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

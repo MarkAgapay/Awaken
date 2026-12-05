@@ -32,6 +32,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
 
   late ActivityType _selectedType;
   late TrackingMode _selectedTrackingMode;
+  DateTime? _selectedDueDate;
   String? _selectedAttributeId;
   bool _initialized = false;
 
@@ -50,6 +51,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _selectedType = existing?.type ?? ActivityType.habit;
     _selectedTrackingMode = existing?.trackingRule.mode ??
         TrackingRule.defaultFor(_selectedType).mode;
+    _selectedDueDate = existing?.dueDate;
 
     _targetCountController = TextEditingController(
       text: existing?.trackingRule.targetCount != null
@@ -140,6 +142,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         attributeId: attributeId,
         xpReward: xp,
         trackingRule: rule,
+        dueDate: _selectedDueDate,
+        clearDueDate: _selectedDueDate == null,
       );
     } else {
       await controller.createActivity(
@@ -149,6 +153,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         attributeId: attributeId,
         xpReward: xp,
         trackingRule: rule,
+        dueDate: _selectedDueDate,
       );
     }
 
@@ -319,6 +324,92 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                       ],
                     ),
                   ],
+                ],
+
+                // Optional Due Date selector for Tasks
+                if (_selectedType == ActivityType.task) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text(
+                        'DUE DATE (OPTIONAL)',
+                        style: AppTypography.caption.copyWith(
+                          letterSpacing: 1.2,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (_selectedDueDate != null)
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _selectedDueDate = null),
+                          child: const Text('Clear'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('Today'),
+                        onPressed: () {
+                          final now = DateTime.now();
+                          setState(
+                            () => _selectedDueDate =
+                                DateTime(now.year, now.month, now.day),
+                          );
+                        },
+                        backgroundColor: AppColors.surfaceInput,
+                        side: const BorderSide(color: AppColors.borderSubtle),
+                      ),
+                      ActionChip(
+                        label: const Text('Tomorrow'),
+                        onPressed: () {
+                          final next =
+                              DateTime.now().add(const Duration(days: 1));
+                          setState(
+                            () => _selectedDueDate =
+                                DateTime(next.year, next.month, next.day),
+                          );
+                        },
+                        backgroundColor: AppColors.surfaceInput,
+                        side: const BorderSide(color: AppColors.borderSubtle),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(
+                          Icons.calendar_today_rounded,
+                          size: 14,
+                        ),
+                        label: Text(
+                          _selectedDueDate != null
+                              ? '${_selectedDueDate!.year}-${_selectedDueDate!.month.toString().padLeft(2, '0')}-${_selectedDueDate!.day.toString().padLeft(2, '0')}'
+                              : 'Pick Date',
+                        ),
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _selectedDueDate ?? now,
+                            firstDate: DateTime(now.year - 1),
+                            lastDate: DateTime(now.year + 5),
+                          );
+                          if (picked != null) {
+                            setState(() => _selectedDueDate = picked);
+                          }
+                        },
+                        backgroundColor: _selectedDueDate != null
+                            ? AppColors.electricBlue.withValues(alpha: 0.2)
+                            : AppColors.surfaceInput,
+                        side: BorderSide(
+                          color: _selectedDueDate != null
+                              ? AppColors.cyan
+                              : AppColors.borderSubtle,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
 
                 const SizedBox(height: 16),

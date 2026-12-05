@@ -9,6 +9,7 @@ import '../../../state/app_scope.dart';
 import 'widgets/activity_card.dart';
 import 'widgets/activity_form_sheet.dart';
 import 'widgets/completion_history_tile.dart';
+import 'widgets/focus_chamber_sheet.dart';
 
 enum _TasksFilter {
   all,
@@ -17,8 +18,15 @@ enum _TasksFilter {
   completed,
 }
 
-/// Primary productivity screen for creating, managing, and completing
-/// real-life Habits and Tasks with flexible tracking rules.
+enum _TasksSort {
+  newest,
+  highestXp,
+  dueSoon,
+  alphabetical,
+}
+
+/// Primary productivity screen for creating, searching, sorting, focusing,
+/// and completing real-life Habits and Tasks.
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
 
@@ -28,7 +36,46 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen> {
   _TasksFilter _filter = _TasksFilter.all;
+  _TasksSort _sort = _TasksSort.newest;
   String? _attributeFilterId;
+  bool _showSearch = false;
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<Activity> _applySortAndSearch(List<Activity> source) {
+    final query = _searchController.text.trim().toLowerCase();
+    final filtered = source.where((a) {
+      if (query.isEmpty) return true;
+      return a.title.toLowerCase().contains(query) ||
+          a.description.toLowerCase().contains(query);
+    }).toList();
+
+    switch (_sort) {
+      case _TasksSort.newest:
+        filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      case _TasksSort.highestXp:
+        filtered.sort((a, b) => b.xpReward.compareTo(a.xpReward));
+      case _TasksSort.dueSoon:
+        filtered.sort((a, b) {
+          if (a.dueDate == null && b.dueDate == null) {
+            return b.createdAt.compareTo(a.createdAt);
+          }
+          if (a.dueDate == null) return 1;
+          if (b.dueDate == null) return -1;
+          return a.dueDate!.compareTo(b.dueDate!);
+        });
+      case _TasksSort.alphabetical:
+        filtered.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+    }
+    return filtered;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,28 +85,38 @@ class _TasksScreenState extends State<TasksScreen> {
     final completedTasks = controller.completedTaskActivities;
     final completionLogs = controller.completions;
     final activeTrials = controller.activeRealmTrials;
+    final claimableDailyCount = controller.claimableDailyDirectiveCount;
 
-    final filteredActive = activeList.where((activity) {
-      if (_filter == _TasksFilter.habits && !activity.isHabit) return false;
-      if (_filter == _TasksFilter.tasks && !activity.isTask) return false;
-      if (_attributeFilterId != null &&
-          activity.attributeId != _attributeFilterId) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final filteredActive = _applySortAndSearch(
+      activeList.where((activity) {
+        if (_filter == _TasksFilter.habits && !activity.isHabit) return false;
+        if (_filter == _TasksFilter.tasks && !activity.isTask) return false;
+        if (_attributeFilterId != null &&
+            activity.attributeId != _attributeFilterId) {
+          return false;
+        }
+        return true;
+      }).toList(),
+    );
 
-    final filteredCompletedTasks = completedTasks.where((activity) {
-      if (_attributeFilterId != null &&
-          activity.attributeId != _attributeFilterId) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final filteredCompletedTasks = _applySortAndSearch(
+      completedTasks.where((activity) {
+        if (_attributeFilterId != null &&
+            activity.attributeId != _attributeFilterId) {
+          return false;
+        }
+        return true;
+      }).toList(),
+    );
 
+    final query = _searchController.text.trim().toLowerCase();
     final filteredLogs = completionLogs.where((log) {
       if (_attributeFilterId != null &&
           log.attributeId != _attributeFilterId) {
+        return false;
+      }
+      if (query.isNotEmpty &&
+          !log.activityTitleSnapshot.toLowerCase().contains(query)) {
         return false;
       }
       return true;
@@ -82,7 +139,7 @@ class _TasksScreenState extends State<TasksScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Clean Productivity Header
+            // Clean Productivity Header + Search & Sort Controls
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
               child: Row(
@@ -100,30 +157,108 @@ class _TasksScreenState extends State<TasksScreen> {
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                  IconButton(
+                    tooltip: 'Search Activities',
+                    onPressed: () {
+                      setState(() {
+                        _showSearch = !_showSearch;
+                        if (!_showSearch) _searchController.clear();
+                      });
+                    },
+                    icon: Icon(
+                      _showSearch ? Icons.close_rounded : Icons.search_rounded,
+                      size: 20,
+                      color:
+                          _showSearch ? AppColors.cyan : AppColors.textSecondary,
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceClean,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  PopupMenuButton<_TasksSort>(
+                    tooltip: 'Sort Activities',
+                    icon: Icon(
+                      Icons.sort_rounded,
+                      size: 20,
+                      color: _sort == _TasksSort.newest
+                          ? AppColors.textSecondary
+                          : AppColors.cyan,
                     ),
-                    child: Text(
-                      'LV. ${controller.character.level}',
-                      style: AppTypography.statValue.copyWith(
-                        color: AppColors.cyan,
-                        fontSize: 12.5,
-                      ),
-                    ),
+                    color: AppColors.surfaceCleanElevated,
+                    onSelected: (value) => setState(() => _sort = value),
+                    itemBuilder: (_) => [
+                      _sortItem(_TasksSort.newest, 'Newest First'),
+                      _sortItem(_TasksSort.highestXp, 'Highest XP'),
+                      _sortItem(_TasksSort.dueSoon, 'Due Soonest'),
+                      _sortItem(_TasksSort.alphabetical, 'Title (A–Z)'),
+                    ],
                   ),
                 ],
               ),
             ),
 
-            // Compact active Realm Trial status strip (shown only when a trial is active)
-            if (activeTrials.isNotEmpty)
+            // Toggleable Search Input
+            if (_showSearch)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: TextField(
+                  controller: _searchController,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Search habits or tasks...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    isDense: true,
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+
+            // Ready Daily Directive / Active Trial compact alert strip
+            if (claimableDailyCount > 0)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.bolt_rounded,
+                        size: 16,
+                        color: AppColors.warning,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '$claimableDailyCount Daily Directive reward${claimableDailyCount > 1 ? 's' : ''} ready to claim in Quests',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (activeTrials.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: Builder(
@@ -259,19 +394,44 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
+  PopupMenuItem<_TasksSort> _sortItem(_TasksSort value, String label) {
+    final selected = _sort == value;
+    return PopupMenuItem<_TasksSort>(
+      value: value,
+      child: Row(
+        children: [
+          Icon(
+            selected ? Icons.check_rounded : Icons.circle_outlined,
+            size: 16,
+            color: selected ? AppColors.cyan : AppColors.textMuted,
+          ),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.cyan : AppColors.textPrimary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildActiveView(BuildContext context, List<Activity> items) {
     final controller = AppScope.of(context);
 
     if (items.isEmpty) {
-      final hasFilter =
-          _attributeFilterId != null || _filter != _TasksFilter.all;
+      final hasFilter = _attributeFilterId != null ||
+          _filter != _TasksFilter.all ||
+          _searchController.text.trim().isNotEmpty;
       return _EmptyState(
         icon: Icons.bolt_rounded,
         title: hasFilter
             ? 'No matching objectives'
             : 'No objectives registered yet',
         message: hasFilter
-            ? 'Adjust your filter or register a new activity under this category.'
+            ? 'Adjust your search or filter, or register a new activity under this category.'
             : 'Create your first Habit or Task to start earning real XP for your Character and Core Attributes.',
         actionLabel: 'Register First Objective',
         onAction: () => _openActivityForm(context),
@@ -295,6 +455,7 @@ class _TasksScreenState extends State<TasksScreen> {
           isDoneTodayOnce: controller.isDailyOnceCompletedToday(activity),
           onComplete: () => controller.completeActivity(activity.id),
           onLogQuantity: () => _openQuantitySheet(context, activity),
+          onStartFocus: () => _openFocusChamber(context, activity),
           onEdit: () => _openActivityForm(context, existing: activity),
           onDelete: () => _confirmDelete(context, activity),
         );
@@ -376,6 +537,19 @@ class _TasksScreenState extends State<TasksScreen> {
       context: context,
       isScrollControlled: true,
       builder: (_) => ActivityFormSheet(existingActivity: existing),
+    );
+  }
+
+  void _openFocusChamber(BuildContext context, Activity activity) {
+    final controller = AppScope.read(context);
+    final attribute = controller.attributeById(activity.attributeId);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => FocusChamberSheet(
+        activity: activity,
+        attribute: attribute,
+      ),
     );
   }
 

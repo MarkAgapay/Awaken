@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../data/models/grand_quest.dart';
 import '../../../state/app_scope.dart';
+import 'widgets/daily_directive_board.dart';
 import 'widgets/grand_quest_card.dart';
 import 'widgets/grand_quest_form_sheet.dart';
 
@@ -63,6 +64,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
     final controller = AppScope.of(context);
     final activeQuests = controller.activeGrandQuests;
     final completedQuests = controller.completedGrandQuests;
+    final claimableDaily = controller.claimableDailyDirectiveCount;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -136,19 +138,27 @@ class _QuestsScreenState extends State<QuestsScreen> {
                       child: Row(
                         children: [
                           _QuestTabButton(
-                            label: 'Active (${activeQuests.length})',
+                            label: claimableDaily > 0
+                                ? 'Daily ($claimableDaily)'
+                                : 'Daily',
+                            highlighted: claimableDaily > 0,
                             selected: _selectedTab == 0,
                             onTap: () => setState(() => _selectedTab = 0),
                           ),
                           _QuestTabButton(
-                            label: 'Cleared (${completedQuests.length})',
+                            label: 'Active (${activeQuests.length})',
                             selected: _selectedTab == 1,
                             onTap: () => setState(() => _selectedTab = 1),
                           ),
                           _QuestTabButton(
-                            label: 'Blueprints',
+                            label: 'Cleared',
                             selected: _selectedTab == 2,
                             onTap: () => setState(() => _selectedTab = 2),
+                          ),
+                          _QuestTabButton(
+                            label: 'Blueprints',
+                            selected: _selectedTab == 3,
+                            onTap: () => setState(() => _selectedTab = 3),
                           ),
                         ],
                       ),
@@ -159,8 +169,9 @@ class _QuestsScreenState extends State<QuestsScreen> {
 
               Expanded(
                 child: switch (_selectedTab) {
-                  0 => _buildQuestList(context, activeQuests, isCompleted: false),
-                  1 =>
+                  0 => const DailyDirectiveBoard(),
+                  1 => _buildQuestList(context, activeQuests, isCompleted: false),
+                  2 =>
                     _buildQuestList(context, completedQuests, isCompleted: true),
                   _ => _buildBlueprints(context),
                 },
@@ -229,7 +240,7 @@ class _QuestsScreenState extends State<QuestsScreen> {
                       label: const Text('Create Quest'),
                     ),
                     OutlinedButton(
-                      onPressed: () => setState(() => _selectedTab = 2),
+                      onPressed: () => setState(() => _selectedTab = 3),
                       child: const Text('Browse Blueprints'),
                     ),
                   ],
@@ -384,10 +395,12 @@ class _QuestTabButton extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.highlighted = false,
   });
 
   final String label;
   final bool selected;
+  final bool highlighted;
   final VoidCallback onTap;
 
   @override
@@ -412,10 +425,17 @@ class _QuestTabButton extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: AppTypography.bodySmall.copyWith(
-              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 12,
+              color: selected
+                  ? AppColors.textPrimary
+                  : (highlighted
+                      ? AppColors.warning
+                      : AppColors.textSecondary),
+              fontWeight:
+                  (selected || highlighted) ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 11.2,
             ),
           ),
         ),

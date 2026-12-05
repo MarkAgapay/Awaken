@@ -61,6 +61,15 @@ class CosmeticItem {
         accentColorHex: AppColors.soulHex,
         iconKey: 'soul',
       ),
+      const CosmeticItem(
+        id: 'cos_aura_sovereign_gold',
+        name: 'Sovereign Gold Aura',
+        slotType: EquipmentSlotType.aura,
+        description: 'Radiant golden resonance earned through complete daily mastery.',
+        unlockRequirement: 'Complete a Daily Directive Full Clear',
+        accentColorHex: AppColors.achievementHex,
+        iconKey: 'achievement',
+      ),
       // Unlockable Weapons
       const CosmeticItem(
         id: 'cos_weapon_initiate_blade',

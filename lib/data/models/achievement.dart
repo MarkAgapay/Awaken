@@ -76,6 +76,20 @@ class Achievement {
         rewardTitle: 'Rift Explorer',
         iconKey: 'star',
       ),
+      Achievement(
+        id: 'ach_daily_clear',
+        title: 'Daily Awakening',
+        description: 'Claim a full Daily System Directive clear.',
+        rewardTitle: 'System Disciple',
+        iconKey: 'bolt',
+      ),
+      Achievement(
+        id: 'ach_focus_initiate',
+        title: 'Deep Resonance',
+        description: 'Complete a Focus Chamber session.',
+        rewardTitle: 'Focused Mind',
+        iconKey: 'intelligence',
+      ),
     ];
   }
 

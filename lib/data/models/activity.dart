@@ -84,6 +84,7 @@ class Activity {
     required this.status,
     required this.completionCount,
     this.lastCompletedAt,
+    this.dueDate,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -98,6 +99,7 @@ class Activity {
   final ActivityStatus status;
   final int completionCount;
   final DateTime? lastCompletedAt;
+  final DateTime? dueDate;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -115,6 +117,8 @@ class Activity {
     ActivityStatus? status,
     int? completionCount,
     DateTime? lastCompletedAt,
+    DateTime? dueDate,
+    bool clearDueDate = false,
     DateTime? updatedAt,
   }) {
     return Activity(
@@ -128,6 +132,7 @@ class Activity {
       status: status ?? this.status,
       completionCount: completionCount ?? this.completionCount,
       lastCompletedAt: lastCompletedAt ?? this.lastCompletedAt,
+      dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -145,6 +150,7 @@ class Activity {
       'status': status.name,
       'completionCount': completionCount,
       'lastCompletedAt': lastCompletedAt?.toIso8601String(),
+      'dueDate': dueDate?.toIso8601String(),
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -176,6 +182,9 @@ class Activity {
       completionCount: (json['completionCount'] as num?)?.toInt() ?? 0,
       lastCompletedAt: json['lastCompletedAt'] != null
           ? DateTime.tryParse(json['lastCompletedAt'] as String)
+          : null,
+      dueDate: json['dueDate'] != null
+          ? DateTime.tryParse(json['dueDate'] as String)
           : null,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,

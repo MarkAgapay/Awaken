@@ -4,6 +4,7 @@ import 'activity_completion.dart';
 import 'character_attribute.dart';
 import 'character_profile.dart';
 import 'cosmetic_item.dart';
+import 'daily_directive.dart';
 import 'equipment_slot.dart';
 import 'grand_quest.dart';
 import 'honor_badge.dart';
@@ -12,8 +13,7 @@ import 'system_settings.dart';
 
 /// Complete persisted state envelope with schema versioning and cloud-sync metadata.
 ///
-/// Backward compatible with Schema v1 and v2 snapshots: missing Phase 2/3
-/// collections automatically merge catalog defaults without losing any XP or logs.
+/// Backward compatible with Schema v1, v2, and v3 snapshots.
 class AppSnapshot {
   const AppSnapshot({
     required this.schemaVersion,
@@ -30,10 +30,13 @@ class AppSnapshot {
     required this.discoveredRegionIds,
     required this.realmTrials,
     required this.honorBadges,
+    required this.dailyDirective,
+    required this.totalFocusMinutes,
+    required this.dailyDirectivesCleared,
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 3;
+  static const int currentSchemaVersion = 4;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -49,6 +52,9 @@ class AppSnapshot {
   final List<String> discoveredRegionIds;
   final List<RealmTrial> realmTrials;
   final List<HonorBadge> honorBadges;
+  final DailyDirectiveState dailyDirective;
+  final int totalFocusMinutes;
+  final int dailyDirectivesCleared;
   final SystemSettings settings;
 
   factory AppSnapshot.initial({DateTime? now}) {
@@ -68,6 +74,9 @@ class AppSnapshot {
       discoveredRegionIds: const ['region_sanctuary'],
       realmTrials: RealmTrial.catalog(),
       honorBadges: HonorBadge.catalog(),
+      dailyDirective: DailyDirectiveState.forDate(timestamp),
+      totalFocusMinutes: 0,
+      dailyDirectivesCleared: 0,
       settings: const SystemSettings(),
     );
   }
@@ -86,6 +95,9 @@ class AppSnapshot {
     List<String>? discoveredRegionIds,
     List<RealmTrial>? realmTrials,
     List<HonorBadge>? honorBadges,
+    DailyDirectiveState? dailyDirective,
+    int? totalFocusMinutes,
+    int? dailyDirectivesCleared,
     SystemSettings? settings,
   }) {
     return AppSnapshot(
@@ -103,6 +115,10 @@ class AppSnapshot {
       discoveredRegionIds: discoveredRegionIds ?? this.discoveredRegionIds,
       realmTrials: realmTrials ?? this.realmTrials,
       honorBadges: honorBadges ?? this.honorBadges,
+      dailyDirective: dailyDirective ?? this.dailyDirective,
+      totalFocusMinutes: totalFocusMinutes ?? this.totalFocusMinutes,
+      dailyDirectivesCleared:
+          dailyDirectivesCleared ?? this.dailyDirectivesCleared,
       settings: settings ?? this.settings,
     );
   }
@@ -123,6 +139,9 @@ class AppSnapshot {
       'discoveredRegionIds': discoveredRegionIds,
       'realmTrials': realmTrials.map((e) => e.toJson()).toList(),
       'honorBadges': honorBadges.map((e) => e.toJson()).toList(),
+      'dailyDirective': dailyDirective.toJson(),
+      'totalFocusMinutes': totalFocusMinutes,
+      'dailyDirectivesCleared': dailyDirectivesCleared,
       'settings': settings.toJson(),
     };
   }
@@ -203,6 +222,11 @@ class AppSnapshot {
         <HonorBadge>[];
     final mergedBadges = _mergeBadges(savedBadges);
 
+    final dailyDirective = DailyDirectiveState.fromJson(
+      json['dailyDirective'] as Map<String, dynamic>?,
+      now,
+    );
+
     return AppSnapshot(
       schemaVersion: currentSchemaVersion,
       lastModifiedAt:
@@ -227,6 +251,10 @@ class AppSnapshot {
       discoveredRegionIds: discoveredRegions,
       realmTrials: mergedTrials,
       honorBadges: mergedBadges,
+      dailyDirective: dailyDirective,
+      totalFocusMinutes: (json['totalFocusMinutes'] as num?)?.toInt() ?? 0,
+      dailyDirectivesCleared:
+          (json['dailyDirectivesCleared'] as num?)?.toInt() ?? 0,
       settings:
           SystemSettings.fromJson(json['settings'] as Map<String, dynamic>?),
     );
