@@ -24,57 +24,52 @@ class GlowProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clamped = progress.clamp(0.0, 1.0);
-    final startColor = secondaryColor ?? Color.lerp(color, AppColors.electricBlue, 0.35)!;
+    final startColor =
+        secondaryColor ?? Color.lerp(color, AppColors.electricBlue, 0.35)!;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : 200.0;
-        return Container(
-          height: height,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.abyss.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(height),
-            border: Border.all(
-              color: color.withValues(alpha: 0.22),
-              width: 0.8,
-            ),
-          ),
-          child: Align(
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.abyss.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(height),
+        border: Border.all(
+          color: color.withValues(alpha: 0.22),
+          width: 0.8,
+        ),
+      ),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: clamped),
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        builder: (context, animatedValue, _) {
+          if (animatedValue <= 0.001) {
+            return const SizedBox.shrink();
+          }
+          return FractionallySizedBox(
             alignment: Alignment.centerLeft,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(end: clamped),
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              builder: (context, animatedValue, _) {
-                final fillWidth = maxWidth * animatedValue;
-                if (fillWidth <= 0.5) {
-                  return const SizedBox.shrink();
-                }
-                return Container(
-                  width: fillWidth,
-                  height: height,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(height),
-                    gradient: LinearGradient(
-                      colors: [startColor, color],
-                    ),
-                    boxShadow: showGlow
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.55),
-                              blurRadius: 10,
-                              spreadRadius: -1,
-                            ),
-                          ]
-                        : null,
-                  ),
-                );
-              },
+            widthFactor: animatedValue,
+            heightFactor: 1.0,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(height),
+                gradient: LinearGradient(
+                  colors: [startColor, color],
+                ),
+                boxShadow: showGlow
+                    ? [
+                        BoxShadow(
+                          color: color.withValues(alpha: 0.55),
+                          blurRadius: 10,
+                          spreadRadius: -1,
+                        ),
+                      ]
+                    : null,
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

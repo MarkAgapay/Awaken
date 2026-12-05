@@ -105,25 +105,24 @@ class _ActivityCardState extends State<ActivityCard> {
           width: _justCompleted ? 1.4 : 1.0,
         ),
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: Stack(
           children: [
-            Container(
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
               width: 4,
-              decoration: BoxDecoration(
+              child: ColoredBox(
                 color: isCompletedTask
                     ? accent.withValues(alpha: 0.35)
                     : accent,
-                borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(14),
-                ),
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-                child: Column(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+              child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
@@ -354,7 +353,6 @@ class _ActivityCardState extends State<ActivityCard> {
                   ],
                 ),
               ),
-            ),
           ],
         ),
       ),
