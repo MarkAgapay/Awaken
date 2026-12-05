@@ -20,6 +20,7 @@ import '../../data/models/honor_badge.dart';
 import '../../data/models/realm_trial.dart';
 import '../../data/models/system_settings.dart';
 import '../../data/repositories/app_data_repository.dart';
+import '../../domain/services/local_notification_service.dart';
 import '../../domain/services/progression_service.dart';
 import '../../domain/services/system_feedback_service.dart';
 
@@ -62,11 +63,13 @@ class AppController extends ChangeNotifier {
     required this._repository,
     this._progressionService = const ProgressionService(),
     this._feedbackService = const SystemFeedbackService(),
-  });
+    LocalNotificationService? notificationService,
+  }) : _notificationService = notificationService ?? LocalNotificationService();
 
   final AppDataRepository _repository;
   final ProgressionService _progressionService;
   final SystemFeedbackService _feedbackService;
+  final LocalNotificationService _notificationService;
   final math.Random _random = math.Random();
 
   AppSnapshot _snapshot = AppSnapshot.initial();
@@ -243,7 +246,11 @@ class AppController extends ChangeNotifier {
         completionsTodayForActivity(activity.id) > 0;
   }
 
+  /// Calculates consecutive scheduled days with at least one logged entry.
+  /// Unscheduled weekday rest days do not break a habit's streak.
   int streakDaysForActivity(String activityId) {
+    final activity =
+        _snapshot.activities.where((a) => a.id == activityId).firstOrNull;
     final dates = _snapshot.completions
         .where((c) => c.activityId == activityId)
         .map((c) => DateTime(c.completedAt.year, c.completedAt.month, c.completedAt.day))
@@ -252,15 +259,27 @@ class AppController extends ChangeNotifier {
 
     final now = DateTime.now();
     var cursor = DateTime(now.year, now.month, now.day);
+
+    // Walk back from today: skip today if not yet completed, and skip unscheduled rest days
     if (!dates.contains(cursor)) {
       cursor = cursor.subtract(const Duration(days: 1));
-      if (!dates.contains(cursor)) return 0;
     }
 
     var streak = 0;
-    while (dates.contains(cursor)) {
-      streak += 1;
-      cursor = cursor.subtract(const Duration(days: 1));
+    var guard = 0;
+    while (guard < 366) {
+      guard += 1;
+      if (dates.contains(cursor)) {
+        streak += 1;
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else if (activity != null &&
+          activity.isHabit &&
+          !activity.isScheduledForDate(cursor)) {
+        // Rest day on custom weekday schedule — continue checking earlier scheduled days
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else {
+        break;
+      }
     }
     return streak;
   }
@@ -350,6 +369,8 @@ class AppController extends ChangeNotifier {
         _snapshot = reconciled.snapshot;
         await _persist();
       }
+      await _notificationService.initialize();
+      await _syncNotifications();
     } catch (_) {
       _errorMessage = 'Failed to load local System data. Using fresh profile.';
       _snapshot = AppSnapshot.initial();
@@ -579,12 +600,50 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateSettings(SystemSettings updatedSettings) async {
+    var nextSettings = updatedSettings;
+    if (updatedSettings.dailyReminderEnabled &&
+        !_snapshot.settings.dailyReminderEnabled) {
+      final granted = await _notificationService.requestPermissions();
+      if (!granted) {
+        nextSettings = updatedSettings.copyWith(dailyReminderEnabled: false);
+        _pushNotice(
+          tag: 'PERMISSION REQUIRED',
+          message: 'Notification permission was not granted.',
+          detail: 'Enable notifications in device settings to schedule reminders.',
+          accentColor: AppColors.warning,
+        );
+      }
+    }
+
     _snapshot = _snapshot.copyWith(
       lastModifiedAt: DateTime.now(),
-      settings: updatedSettings,
+      settings: nextSettings,
     );
     await _persist();
+    await _syncNotifications();
     notifyListeners();
+  }
+
+  Future<bool> sendTestSystemNotification() async {
+    final sent = await _notificationService.sendTestSystemAlert();
+    _pushNotice(
+      tag: sent ? 'SYSTEM ALERT SENT' : 'PERMISSION REQUIRED',
+      message: sent
+          ? 'Test notification dispatched.'
+          : 'Notification permission is disabled.',
+      detail: sent
+          ? 'Check your device notification shade.'
+          : 'Grant notification access to receive System reminders.',
+      accentColor: sent ? AppColors.cyan : AppColors.warning,
+    );
+    return sent;
+  }
+
+  Future<void> _syncNotifications() async {
+    await _notificationService.syncSchedules(
+      settings: _snapshot.settings,
+      activities: _snapshot.activities,
+    );
   }
 
   /// Exports full local progression state as a portable JSON backup string.
@@ -608,6 +667,7 @@ class AppController extends ChangeNotifier {
       final reconciled = _reconcileMilestones(parsed, DateTime.now());
       _snapshot = reconciled.snapshot;
       await _persist();
+      await _syncNotifications();
       _pushNotice(
         tag: 'BACKUP RESTORED',
         message: 'System state restored successfully.',
@@ -631,12 +691,19 @@ class AppController extends ChangeNotifier {
     required int xpReward,
     TrackingRule? trackingRule,
     DateTime? dueDate,
+    List<int>? scheduledWeekdays,
+    int? reminderHour,
+    int? reminderMinute,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
       ProgressionConfig.minActivityXp,
       ProgressionConfig.maxActivityXp,
     );
+
+    if (reminderHour != null && reminderMinute != null) {
+      await _notificationService.requestPermissions();
+    }
 
     final activity = Activity(
       id: _generateId('act'),
@@ -649,6 +716,13 @@ class AppController extends ChangeNotifier {
       status: ActivityStatus.active,
       completionCount: 0,
       dueDate: type == ActivityType.task ? dueDate : null,
+      scheduledWeekdays: type == ActivityType.habit
+          ? (scheduledWeekdays != null && scheduledWeekdays.isNotEmpty
+              ? scheduledWeekdays
+              : Activity.allWeekdays)
+          : Activity.allWeekdays,
+      reminderHour: reminderHour,
+      reminderMinute: reminderMinute,
       createdAt: now,
       updatedAt: now,
     );
@@ -659,6 +733,7 @@ class AppController extends ChangeNotifier {
     );
 
     await _persist();
+    await _syncNotifications();
     await _feedbackService.onObjectiveRegistered(_snapshot.settings);
 
     final attr = attributeById(attributeId);
@@ -680,12 +755,20 @@ class AppController extends ChangeNotifier {
     TrackingRule? trackingRule,
     DateTime? dueDate,
     bool clearDueDate = false,
+    List<int>? scheduledWeekdays,
+    int? reminderHour,
+    int? reminderMinute,
+    bool clearReminder = false,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
       ProgressionConfig.minActivityXp,
       ProgressionConfig.maxActivityXp,
     );
+
+    if (!clearReminder && reminderHour != null && reminderMinute != null) {
+      await _notificationService.requestPermissions();
+    }
 
     final updatedList = _snapshot.activities.map((activity) {
       if (activity.id != activityId) return activity;
@@ -698,6 +781,14 @@ class AppController extends ChangeNotifier {
         trackingRule: trackingRule ?? activity.trackingRule,
         dueDate: type == ActivityType.task ? dueDate : null,
         clearDueDate: clearDueDate || type == ActivityType.habit,
+        scheduledWeekdays: type == ActivityType.habit
+            ? (scheduledWeekdays != null && scheduledWeekdays.isNotEmpty
+                ? scheduledWeekdays
+                : Activity.allWeekdays)
+            : Activity.allWeekdays,
+        reminderHour: reminderHour,
+        reminderMinute: reminderMinute,
+        clearReminder: clearReminder,
         updatedAt: now,
       );
     }).toList();
@@ -708,6 +799,7 @@ class AppController extends ChangeNotifier {
     );
 
     await _persist();
+    await _syncNotifications();
     _pushNotice(
       tag: 'SYSTEM',
       message: 'Objective parameters updated.',
@@ -731,6 +823,7 @@ class AppController extends ChangeNotifier {
       activities: updatedList,
     );
     await _persist();
+    await _syncNotifications();
     _pushNotice(
       tag: 'SYSTEM',
       message: 'Objective reactivated.',
@@ -748,6 +841,7 @@ class AppController extends ChangeNotifier {
     );
 
     await _persist();
+    await _syncNotifications();
     _pushNotice(
       tag: 'SYSTEM',
       message: 'Objective removed.',
@@ -844,6 +938,9 @@ class AppController extends ChangeNotifier {
     _snapshot = nextSnapshot;
 
     await _persist();
+    if (activity.isTask && activity.hasReminder) {
+      await _syncNotifications();
+    }
     await _dispatchProgressionFeedback(
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,

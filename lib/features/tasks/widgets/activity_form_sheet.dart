@@ -33,6 +33,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
   late ActivityType _selectedType;
   late TrackingMode _selectedTrackingMode;
   DateTime? _selectedDueDate;
+  late Set<int> _selectedWeekdays;
+  TimeOfDay? _selectedReminderTime;
   String? _selectedAttributeId;
   bool _initialized = false;
 
@@ -52,6 +54,15 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _selectedTrackingMode = existing?.trackingRule.mode ??
         TrackingRule.defaultFor(_selectedType).mode;
     _selectedDueDate = existing?.dueDate;
+    _selectedWeekdays = Set<int>.from(
+      existing?.scheduledWeekdays ?? Activity.allWeekdays,
+    );
+    if (existing != null && existing.hasReminder) {
+      _selectedReminderTime = TimeOfDay(
+        hour: existing.reminderHour!,
+        minute: existing.reminderMinute!,
+      );
+    }
 
     _targetCountController = TextEditingController(
       text: existing?.trackingRule.targetCount != null
@@ -133,6 +144,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
       unitLabel: unitLabel,
     );
 
+    final sortedDays = _selectedWeekdays.toList()..sort();
+
     if (_isEditing) {
       await controller.updateActivity(
         activityId: widget.existingActivity!.id,
@@ -144,6 +157,10 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         trackingRule: rule,
         dueDate: _selectedDueDate,
         clearDueDate: _selectedDueDate == null,
+        scheduledWeekdays: sortedDays,
+        reminderHour: _selectedReminderTime?.hour,
+        reminderMinute: _selectedReminderTime?.minute,
+        clearReminder: _selectedReminderTime == null,
       );
     } else {
       await controller.createActivity(
@@ -154,6 +171,9 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         xpReward: xp,
         trackingRule: rule,
         dueDate: _selectedDueDate,
+        scheduledWeekdays: sortedDays,
+        reminderHour: _selectedReminderTime?.hour,
+        reminderMinute: _selectedReminderTime?.minute,
       );
     }
 
@@ -324,6 +344,102 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                       ],
                     ),
                   ],
+
+                  // Custom Habit Weekday Schedule
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Text(
+                        'WEEKDAY SCHEDULE',
+                        style: AppTypography.caption.copyWith(
+                          letterSpacing: 1.2,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(
+                          () => _selectedWeekdays = {1, 2, 3, 4, 5, 6, 7},
+                        ),
+                        child: const Text('Daily', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(
+                          () => _selectedWeekdays = {1, 2, 3, 4, 5},
+                        ),
+                        child: const Text('Weekdays', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(
+                          () => _selectedWeekdays = {6, 7},
+                        ),
+                        child: const Text('Weekends', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(7, (index) {
+                      final weekday = index + 1;
+                      const letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+                      final selected = _selectedWeekdays.contains(weekday);
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            if (selected && _selectedWeekdays.length > 1) {
+                              _selectedWeekdays.remove(weekday);
+                            } else {
+                              _selectedWeekdays.add(weekday);
+                            }
+                          });
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: 38,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: selected
+                                ? AppColors.electricBlue.withValues(alpha: 0.25)
+                                : AppColors.surfaceInput,
+                            border: Border.all(
+                              color: selected
+                                  ? AppColors.cyan
+                                  : AppColors.borderSubtle,
+                              width: selected ? 1.3 : 1.0,
+                            ),
+                          ),
+                          child: Text(
+                            letters[index],
+                            style: AppTypography.caption.copyWith(
+                              color: selected
+                                  ? AppColors.textPrimary
+                                  : AppColors.textMuted,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
                 ],
 
                 // Optional Due Date selector for Tasks
@@ -545,6 +661,85 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                     }
                     return null;
                   },
+                ),
+
+                const SizedBox(height: 16),
+
+                // Optional Local Reminder Time
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceInput,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _selectedReminderTime != null
+                          ? AppColors.cyan.withValues(alpha: 0.6)
+                          : AppColors.borderSubtle,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedReminderTime != null
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_none_rounded,
+                        size: 19,
+                        color: _selectedReminderTime != null
+                            ? AppColors.cyan
+                            : AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Local Reminder (optional)',
+                              style: AppTypography.bodySmall.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              _selectedReminderTime != null
+                                  ? 'Scheduled at ${_selectedReminderTime!.format(context)}'
+                                  : 'No reminder set',
+                              style: AppTypography.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_selectedReminderTime != null)
+                        IconButton(
+                          tooltip: 'Clear reminder',
+                          onPressed: () =>
+                              setState(() => _selectedReminderTime = null),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      TextButton(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime: _selectedReminderTime ??
+                                const TimeOfDay(hour: 9, minute: 0),
+                          );
+                          if (picked != null) {
+                            setState(() => _selectedReminderTime = picked);
+                          }
+                        },
+                        child: Text(
+                          _selectedReminderTime != null ? 'Change' : 'Set Time',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
                 const SizedBox(height: 20),

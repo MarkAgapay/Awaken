@@ -191,6 +191,19 @@ class _ActivityCardState extends State<ActivityCard> {
                                       !isCompletedTask &&
                                       activity.dueDate != null)
                                     _DueDateChip(dueDate: activity.dueDate!),
+                                  if (activity.isHabit &&
+                                      !activity.isScheduledEveryDay)
+                                    _ScheduleChip(
+                                      label: activity.isScheduledToday
+                                          ? activity.scheduleSummary
+                                          : 'Rest Day · ${activity.scheduleSummary}',
+                                      isRestDay: !activity.isScheduledToday,
+                                    ),
+                                  if (!isCompletedTask && activity.hasReminder)
+                                    _ReminderChip(
+                                      timeLabel:
+                                          activity.formattedReminderTime!,
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 5),
@@ -450,6 +463,72 @@ class _DueDateChip extends StatelessWidget {
             style: AppTypography.caption.copyWith(
               fontSize: 10,
               color: chipColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScheduleChip extends StatelessWidget {
+  const _ScheduleChip({
+    required this.label,
+    required this.isRestDay,
+  });
+
+  final String label;
+  final bool isRestDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isRestDay ? AppColors.textMuted : AppColors.iceBlue;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        label,
+        style: AppTypography.caption.copyWith(
+          fontSize: 9.8,
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _ReminderChip extends StatelessWidget {
+  const _ReminderChip({required this.timeLabel});
+
+  final String timeLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: AppColors.cyan.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.notifications_active_outlined,
+            size: 10,
+            color: AppColors.cyan,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            timeLabel,
+            style: AppTypography.caption.copyWith(
+              fontSize: 9.8,
+              color: AppColors.cyan,
               fontWeight: FontWeight.w600,
             ),
           ),

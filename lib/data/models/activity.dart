@@ -11,8 +11,8 @@ enum ActivityStatus {
   cancelled,
 }
 
-/// Extensible tracking behavior designed to support once-daily, multi-completion,
-/// quantity-based, and one-time completion rules in future phases.
+/// Extensible tracking behavior supporting once-daily, multi-completion,
+/// quantity-based, and one-time completion rules.
 enum TrackingMode {
   singleCompletion,
   dailyOnce,
@@ -44,7 +44,9 @@ class TrackingRule {
       TrackingMode.dailyOnce => 'Daily · Once',
       TrackingMode.dailyMultiple => 'Recurring Habit',
       TrackingMode.quantityBased =>
-        targetCount != null && unitLabel != null ? '$targetCount $unitLabel' : 'Quantity',
+        targetCount != null && unitLabel != null
+            ? '$targetCount $unitLabel'
+            : 'Quantity',
     };
   }
 
@@ -56,7 +58,10 @@ class TrackingRule {
     };
   }
 
-  factory TrackingRule.fromJson(Map<String, dynamic>? json, ActivityType fallbackType) {
+  factory TrackingRule.fromJson(
+    Map<String, dynamic>? json,
+    ActivityType fallbackType,
+  ) {
     if (json == null) return TrackingRule.defaultFor(fallbackType);
     final modeName = json['mode'] as String?;
     final mode = TrackingMode.values.firstWhere(
@@ -71,7 +76,8 @@ class TrackingRule {
   }
 }
 
-/// Represents a user-created Habit or Task linked to a character attribute.
+/// Represents a user-created Habit or Task linked to a character attribute,
+/// with optional weekday scheduling and local reminder time.
 class Activity {
   const Activity({
     required this.id,
@@ -85,9 +91,14 @@ class Activity {
     required this.completionCount,
     this.lastCompletedAt,
     this.dueDate,
+    this.scheduledWeekdays = allWeekdays,
+    this.reminderHour,
+    this.reminderMinute,
     required this.createdAt,
     required this.updatedAt,
   });
+
+  static const List<int> allWeekdays = [1, 2, 3, 4, 5, 6, 7];
 
   final String id;
   final String title;
@@ -100,12 +111,64 @@ class Activity {
   final int completionCount;
   final DateTime? lastCompletedAt;
   final DateTime? dueDate;
+
+  /// Days of week this Habit is scheduled (1 = Mon .. 7 = Sun).
+  /// Empty or all 7 days means Every Day.
+  final List<int> scheduledWeekdays;
+
+  /// Optional daily/scheduled local notification reminder time (24h clock).
+  final int? reminderHour;
+  final int? reminderMinute;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
   bool get isCompleted => status == ActivityStatus.completed;
   bool get isHabit => type == ActivityType.habit;
   bool get isTask => type == ActivityType.task;
+
+  bool get isScheduledEveryDay {
+    if (scheduledWeekdays.isEmpty) return true;
+    final unique = scheduledWeekdays.toSet();
+    return unique.length >= 7;
+  }
+
+  bool isScheduledForDate(DateTime date) {
+    if (!isHabit) return true;
+    if (scheduledWeekdays.isEmpty) return true;
+    return scheduledWeekdays.contains(date.weekday);
+  }
+
+  bool get isScheduledToday => isScheduledForDate(DateTime.now());
+
+  bool get hasReminder => reminderHour != null && reminderMinute != null;
+
+  String? get formattedReminderTime {
+    if (!hasReminder) return null;
+    final h = reminderHour!;
+    final m = reminderMinute!.toString().padLeft(2, '0');
+    final period = h >= 12 ? 'PM' : 'AM';
+    final displayH = h % 12 == 0 ? 12 : h % 12;
+    return '$displayH:$m $period';
+  }
+
+  String get scheduleSummary {
+    if (!isHabit || isScheduledEveryDay) return 'Daily';
+    final sorted = scheduledWeekdays.toSet().toList()..sort();
+    if (sorted.length == 5 &&
+        sorted.first == 1 &&
+        sorted.last == 5) {
+      return 'Weekdays';
+    }
+    if (sorted.length == 2 && sorted.contains(6) && sorted.contains(7)) {
+      return 'Weekends';
+    }
+    const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return sorted
+        .where((d) => d >= 1 && d <= 7)
+        .map((d) => labels[d - 1])
+        .join(' · ');
+  }
 
   Activity copyWith({
     String? title,
@@ -119,6 +182,10 @@ class Activity {
     DateTime? lastCompletedAt,
     DateTime? dueDate,
     bool clearDueDate = false,
+    List<int>? scheduledWeekdays,
+    int? reminderHour,
+    int? reminderMinute,
+    bool clearReminder = false,
     DateTime? updatedAt,
   }) {
     return Activity(
@@ -133,6 +200,10 @@ class Activity {
       completionCount: completionCount ?? this.completionCount,
       lastCompletedAt: lastCompletedAt ?? this.lastCompletedAt,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      scheduledWeekdays: scheduledWeekdays ?? this.scheduledWeekdays,
+      reminderHour: clearReminder ? null : (reminderHour ?? this.reminderHour),
+      reminderMinute:
+          clearReminder ? null : (reminderMinute ?? this.reminderMinute),
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -151,6 +222,9 @@ class Activity {
       'completionCount': completionCount,
       'lastCompletedAt': lastCompletedAt?.toIso8601String(),
       'dueDate': dueDate?.toIso8601String(),
+      'scheduledWeekdays': scheduledWeekdays,
+      'reminderHour': reminderHour,
+      'reminderMinute': reminderMinute,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -166,6 +240,13 @@ class Activity {
       (s) => s.name == json['status'],
       orElse: () => ActivityStatus.active,
     );
+
+    final rawDays = (json['scheduledWeekdays'] as List<dynamic>?)
+            ?.whereType<num>()
+            .map((n) => n.toInt())
+            .where((d) => d >= 1 && d <= 7)
+            .toList() ??
+        allWeekdays;
 
     return Activity(
       id: json['id'] as String,
@@ -186,6 +267,9 @@ class Activity {
       dueDate: json['dueDate'] != null
           ? DateTime.tryParse(json['dueDate'] as String)
           : null,
+      scheduledWeekdays: rawDays.isEmpty ? allWeekdays : rawDays,
+      reminderHour: (json['reminderHour'] as num?)?.toInt(),
+      reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
     );

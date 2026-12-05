@@ -12,6 +12,7 @@ import 'widgets/completion_history_tile.dart';
 import 'widgets/focus_chamber_sheet.dart';
 
 enum _TasksFilter {
+  today,
   all,
   habits,
   tasks,
@@ -87,8 +88,16 @@ class _TasksScreenState extends State<TasksScreen> {
     final activeTrials = controller.activeRealmTrials;
     final claimableDailyCount = controller.claimableDailyDirectiveCount;
 
+    final todayCount =
+        activeList.where((a) => a.isTask || a.isScheduledToday).length;
+
     final filteredActive = _applySortAndSearch(
       activeList.where((activity) {
+        if (_filter == _TasksFilter.today &&
+            activity.isHabit &&
+            !activity.isScheduledToday) {
+          return false;
+        }
         if (_filter == _TasksFilter.habits && !activity.isHabit) return false;
         if (_filter == _TasksFilter.tasks && !activity.isTask) return false;
         if (_attributeFilterId != null &&
@@ -308,12 +317,19 @@ class _TasksScreenState extends State<TasksScreen> {
                 ),
               ),
 
-            // View filter bar (All / Habits / Tasks / Completed)
+            // View filter bar (Today / All Active / Habits / Tasks / Completed)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
+                  _FilterTab(
+                    label: 'Today',
+                    count: todayCount,
+                    selected: _filter == _TasksFilter.today,
+                    onTap: () => setState(() => _filter = _TasksFilter.today),
+                  ),
+                  const SizedBox(width: 8),
                   _FilterTab(
                     label: 'All Active',
                     count: activeList.length,

@@ -474,6 +474,70 @@ class CharacterScreen extends StatelessWidget {
                     ),
                     const Divider(height: 24),
                     const Text(
+                      'LOCAL SYSTEM REMINDERS',
+                      style: AppTypography.systemTag,
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Daily Directive Reminder'),
+                      subtitle: Text(
+                        settings.dailyReminderEnabled
+                            ? 'Scheduled daily at ${settings.formattedDailyReminderTime}'
+                            : 'Receive a daily System alert to check your directives.',
+                        style: AppTypography.bodySmall,
+                      ),
+                      value: settings.dailyReminderEnabled,
+                      activeThumbColor: AppColors.cyan,
+                      onChanged: (v) {
+                        controller.updateSettings(
+                          settings.copyWith(dailyReminderEnabled: v),
+                        );
+                      },
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final picked = await showTimePicker(
+                                context: innerContext,
+                                initialTime: TimeOfDay(
+                                  hour: settings.dailyReminderHour,
+                                  minute: settings.dailyReminderMinute,
+                                ),
+                              );
+                              if (picked != null) {
+                                await controller.updateSettings(
+                                  settings.copyWith(
+                                    dailyReminderEnabled: true,
+                                    dailyReminderHour: picked.hour,
+                                    dailyReminderMinute: picked.minute,
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.schedule_rounded, size: 16),
+                            label: Text(settings.formattedDailyReminderTime),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await controller.sendTestSystemNotification();
+                            },
+                            icon: const Icon(
+                              Icons.notifications_active_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('TEST ALERT'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    const Text(
                       'OFFLINE DATA BACKUP',
                       style: AppTypography.systemTag,
                     ),
