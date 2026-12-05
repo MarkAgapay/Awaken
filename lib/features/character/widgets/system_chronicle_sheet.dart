@@ -19,7 +19,11 @@ class SystemChronicleSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final days = controller.last7DaysXp;
+    final monthDays = controller.last28DaysXp;
+    final recentLogs = controller.completions.take(6).toList();
     final maxXp = days.fold<int>(20, (m, d) => d.xp > m ? d.xp : m);
+    final maxMonthXp = monthDays.fold<int>(20, (m, d) => d.xp > m ? d.xp : m);
+    final activeMonthDays = monthDays.where((d) => d.xp > 0).length;
     final total7dXp = days.fold<int>(0, (sum, d) => sum + d.xp);
     final strongest = controller.strongestAttribute;
     final auraColor = controller.activeAuraColor;
@@ -293,6 +297,146 @@ class SystemChronicleSheet extends StatelessWidget {
                   ],
                 ),
               ),
+
+              const SizedBox(height: 16),
+
+              // 28-Day (4-Week) Consistency Heatmap
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '28-DAY CONSISTENCY HEATMAP',
+                    style: AppTypography.systemTag.copyWith(
+                      fontSize: 10.5,
+                      color: auraColor,
+                    ),
+                  ),
+                  Text(
+                    '$activeMonthDays / 28 ACTIVE DAYS',
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 10,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.abyss.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: AppColors.borderSubtle),
+                ),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: monthDays.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 1.55,
+                  ),
+                  itemBuilder: (context, index) {
+                    final entry = monthDays[index];
+                    final isToday = index == monthDays.length - 1;
+                    final intensity = entry.xp == 0
+                        ? 0.0
+                        : (0.28 + (entry.xp / maxMonthXp) * 0.72)
+                            .clamp(0.28, 1.0);
+                    return Tooltip(
+                      message:
+                          '${entry.date.month}/${entry.date.day}: ${entry.xp} XP',
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          color: entry.xp == 0
+                              ? AppColors.surfaceCleanElevated
+                                  .withValues(alpha: 0.55)
+                              : auraColor.withValues(alpha: intensity),
+                          border: Border.all(
+                            color: isToday
+                                ? AppColors.textPrimary
+                                : Colors.transparent,
+                            width: isToday ? 1.2 : 0,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              if (recentLogs.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  'RECENT SYSTEM LOG',
+                  style: AppTypography.systemTag.copyWith(
+                    fontSize: 10.5,
+                    color: auraColor,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceRpg,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: AppColors.borderSubtle),
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < recentLogs.length; i++) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: controller
+                                      .attributeById(recentLogs[i].attributeId)
+                                      .color,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  recentLogs[i].activityTitleSnapshot,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                recentLogs[i].xpAwarded > 0
+                                    ? '+${recentLogs[i].xpAwarded} XP'
+                                    : '+${recentLogs[i].quantity}',
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.cyan,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (i < recentLogs.length - 1)
+                          const Divider(height: 1),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 16),
               SizedBox(

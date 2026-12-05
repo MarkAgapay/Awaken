@@ -82,6 +82,31 @@ class FantasyRealmMap extends StatelessWidget {
 
               return Stack(
                 children: [
+                  // Original illustrated dark-fantasy 2D realm map backdrop
+                  Positioned.fill(
+                    child: Image.asset(
+                      'assets/images/world_realm_map.jpg',
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+
+                  // Subtle dark atmospheric tint so glowing pathways & nodes pop cleanly
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0, 0),
+                          radius: 0.95,
+                          colors: [
+                            AppColors.abyss.withValues(alpha: 0.22),
+                            AppColors.abyss.withValues(alpha: 0.58),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Vector arcane pathways overlay
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _RealmMapPainter(
@@ -318,10 +343,10 @@ class _RealmMapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Subtle arcane grid
+    // Faint tactical coordinate grid over illustrated realm art
     final gridPaint = Paint()
-      ..color = AppColors.electricBlue.withValues(alpha: 0.06)
-      ..strokeWidth = 0.8;
+      ..color = AppColors.cyan.withValues(alpha: 0.05)
+      ..strokeWidth = 0.7;
 
     const gridSteps = 6;
     for (var i = 1; i < gridSteps; i++) {
@@ -331,61 +356,7 @@ class _RealmMapPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
-    // Stylized distant dark mountain ridges
-    final ridgeFill = Paint()
-      ..color = const Color(0xFF0A1833).withValues(alpha: 0.7)
-      ..style = PaintingStyle.fill;
-    final ridgeStroke = Paint()
-      ..color = AppColors.electricBlue.withValues(alpha: 0.2)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    final ridgePath = Path()
-      ..moveTo(0, size.height * 0.48)
-      ..lineTo(size.width * 0.14, size.height * 0.34)
-      ..lineTo(size.width * 0.26, size.height * 0.42)
-      ..lineTo(size.width * 0.45, size.height * 0.25)
-      ..lineTo(size.width * 0.62, size.height * 0.37)
-      ..lineTo(size.width * 0.82, size.height * 0.16)
-      ..lineTo(size.width, size.height * 0.31)
-      ..lineTo(size.width, size.height * 0.56)
-      ..lineTo(0, size.height * 0.56)
-      ..close();
-
-    canvas.drawPath(ridgePath, ridgeFill);
-    canvas.drawPath(ridgePath, ridgeStroke);
-
-    // Topographic contour ovals
-    final contourPaint = Paint()
-      ..color = AppColors.cyan.withValues(alpha: 0.09)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    final center = Offset(size.width * 0.48, size.height * 0.55);
-    for (final factor in [0.24, 0.42, 0.62, 0.8]) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: center,
-          width: size.width * factor * 1.28,
-          height: size.height * factor * 0.92,
-        ),
-        contourPaint,
-      );
-    }
-
-    // Arcane rift fissure shimmer near Obsidian Rift
-    final riftPaint = Paint()
-      ..color = AppColors.electricBlue.withValues(alpha: 0.35)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-    final riftPath = Path()
-      ..moveTo(size.width * 0.58, size.height * 0.68)
-      ..lineTo(size.width * 0.65, size.height * 0.61)
-      ..lineTo(size.width * 0.69, size.height * 0.63)
-      ..lineTo(size.width * 0.78, size.height * 0.52);
-    canvas.drawPath(riftPath, riftPaint);
-
-    // Connecting pathways between sequential territories
+    // Glowing arcane pathways connecting sequential territories
     for (var i = 0; i < regions.length - 1; i++) {
       final a = regions[i];
       final b = regions[i + 1];
@@ -394,14 +365,9 @@ class _RealmMapPainter extends CustomPainter {
 
       final pathCharted = discoveredRegionIds.contains(b.id);
       final pathReachable = characterLevel >= b.requiredLevel;
-      final pathPaint = Paint()
-        ..color = pathCharted
-            ? AppColors.cyan.withValues(alpha: 0.65)
-            : (pathReachable
-                ? AppColors.warning.withValues(alpha: 0.55)
-                : AppColors.textMuted.withValues(alpha: 0.28))
-        ..strokeWidth = pathCharted ? 2.2 : 1.4
-        ..style = PaintingStyle.stroke;
+      final pathColor = pathCharted
+          ? AppColors.cyan
+          : (pathReachable ? AppColors.warning : AppColors.textMuted);
 
       final control = Offset(
         (p1.dx + p2.dx) / 2,
@@ -411,7 +377,25 @@ class _RealmMapPainter extends CustomPainter {
         ..moveTo(p1.dx, p1.dy)
         ..quadraticBezierTo(control.dx, control.dy, p2.dx, p2.dy);
 
-      canvas.drawPath(path, pathPaint);
+      if (pathCharted || pathReachable) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = pathColor.withValues(alpha: 0.28)
+            ..strokeWidth = 6.0
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = pathColor.withValues(alpha: pathCharted ? 0.85 : 0.45)
+          ..strokeWidth = pathCharted ? 2.2 : 1.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
     }
   }
 

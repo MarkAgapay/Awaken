@@ -40,6 +40,21 @@ class SystemNotice {
   final Color accentColor;
 }
 
+/// Floating "+XX XP" feedback event emitted whenever real XP is acquired.
+class XpBurstEvent {
+  const XpBurstEvent({
+    required this.id,
+    required this.xpAmount,
+    required this.attributeName,
+    required this.color,
+  });
+
+  final String id;
+  final int xpAmount;
+  final String attributeName;
+  final Color color;
+}
+
 /// Primary application state controller coordinating persistence, progression,
 /// activities, Grand Quests, World Trials, cosmetics, analytics, and backup.
 class AppController extends ChangeNotifier {
@@ -61,10 +76,12 @@ class AppController extends ChangeNotifier {
   final Queue<LevelUpEvent> _pendingLevelUps = Queue<LevelUpEvent>();
   LevelUpEvent? _activeLevelUp;
   SystemNotice? _activeNotice;
+  XpBurstEvent? _activeXpBurst;
   String? _highlightedAttributeId;
 
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  bool get onboardingCompleted => _snapshot.onboardingCompleted;
 
   ProgressionService get progression => _progressionService;
   CharacterProfile get character => _snapshot.character;
@@ -145,6 +162,7 @@ class AppController extends ChangeNotifier {
 
   LevelUpEvent? get activeLevelUp => _activeLevelUp;
   SystemNotice? get activeNotice => _activeNotice;
+  XpBurstEvent? get activeXpBurst => _activeXpBurst;
   String? get highlightedAttributeId => _highlightedAttributeId;
 
   List<Activity> get activeActivities => _snapshot.activities
@@ -279,6 +297,19 @@ class AppController extends ChangeNotifier {
     });
   }
 
+  /// Real 28-day (4-week) XP history for the consistency heatmap.
+  List<({DateTime date, int xp})> get last28DaysXp {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return List.generate(28, (offset) {
+      final day = today.subtract(Duration(days: 27 - offset));
+      final xp = _snapshot.completions
+          .where((c) => _isSameDay(c.completedAt, day))
+          .fold<int>(0, (sum, c) => sum + c.xpAwarded);
+      return (date: day, xp: xp);
+    });
+  }
+
   int get totalCompletionsToday {
     final now = DateTime.now();
     return _snapshot.completions
@@ -326,6 +357,70 @@ class AppController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Awakening Onboarding
+  // ---------------------------------------------------------------------------
+
+  Future<void> completeOnboarding({
+    required String characterName,
+    required String avatarStyleKey,
+    List<
+            ({
+              String title,
+              String description,
+              String attributeKey,
+              int xpReward,
+              TrackingRule trackingRule,
+            })>
+        starterHabits = const [],
+  }) async {
+    final now = DateTime.now();
+    final safeName =
+        characterName.trim().isNotEmpty ? characterName.trim() : 'Awakened';
+
+    final newActivities = <Activity>[];
+    for (final habit in starterHabits) {
+      final attr = attributeByKey(habit.attributeKey);
+      newActivities.add(
+        Activity(
+          id: _generateId('act'),
+          title: habit.title,
+          description: habit.description,
+          type: ActivityType.habit,
+          attributeId: attr.id,
+          xpReward: habit.xpReward,
+          trackingRule: habit.trackingRule,
+          status: ActivityStatus.active,
+          completionCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      onboardingCompleted: true,
+      character: _snapshot.character.copyWith(
+        name: safeName,
+        avatarStyleKey: avatarStyleKey,
+        updatedAt: now,
+      ),
+      activities: [...newActivities, ..._snapshot.activities],
+    );
+
+    await _persist();
+    await _feedbackService.onObjectiveCompleted(_snapshot.settings);
+    _pushNotice(
+      tag: 'SYSTEM ONLINE',
+      message: 'Awakening protocol complete.',
+      detail: newActivities.isNotEmpty
+          ? 'Welcome, $safeName · ${newActivities.length} starter habit${newActivities.length > 1 ? 's' : ''} registered.'
+          : 'Welcome, $safeName.',
+      accentColor: activeAuraColor,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1316,6 +1411,13 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void dismissXpBurst(String burstId) {
+    if (_activeXpBurst?.id == burstId) {
+      _activeXpBurst = null;
+      notifyListeners();
+    }
+  }
+
   ({
     AppSnapshot snapshot,
     List<Achievement> newAchievements,
@@ -1414,6 +1516,15 @@ class AppController extends ChangeNotifier {
     required String fallbackNoticeDetail,
     required Color accentColor,
   }) async {
+    if (awardResult.xpAwarded > 0) {
+      _activeXpBurst = XpBurstEvent(
+        id: _generateId('xp'),
+        xpAmount: awardResult.xpAwarded,
+        attributeName: awardResult.updatedAttribute.name,
+        color: awardResult.updatedAttribute.color,
+      );
+    }
+
     if (awardResult.hasLevelUps) {
       await _feedbackService.onLevelUp(_snapshot.settings);
       for (final event in awardResult.levelUpEvents) {

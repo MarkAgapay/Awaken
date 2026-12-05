@@ -445,19 +445,71 @@ class _TasksScreenState extends State<TasksScreen> {
       itemBuilder: (context, index) {
         final activity = items[index];
         final attribute = controller.attributeById(activity.attributeId);
-        return ActivityCard(
+        final isDoneOnce = controller.isDailyOnceCompletedToday(activity);
+        final isQuantity = activity.isHabit &&
+            activity.trackingRule.mode == TrackingMode.quantityBased;
+
+        final card = ActivityCard(
           activity: activity,
           attribute: attribute,
           completionsToday:
               controller.completionsTodayForActivity(activity.id),
           quantityToday: controller.quantityTodayForActivity(activity.id),
           streakDays: controller.streakDaysForActivity(activity.id),
-          isDoneTodayOnce: controller.isDailyOnceCompletedToday(activity),
+          isDoneTodayOnce: isDoneOnce,
           onComplete: () => controller.completeActivity(activity.id),
           onLogQuantity: () => _openQuantitySheet(context, activity),
           onStartFocus: () => _openFocusChamber(context, activity),
           onEdit: () => _openActivityForm(context, existing: activity),
           onDelete: () => _confirmDelete(context, activity),
+        );
+
+        if (isDoneOnce) return card;
+
+        return Dismissible(
+          key: ValueKey('swipe_${activity.id}'),
+          direction: DismissDirection.startToEnd,
+          dismissThresholds: const {DismissDirection.startToEnd: 0.28},
+          confirmDismiss: (_) async {
+            if (isQuantity) {
+              _openQuantitySheet(context, activity);
+            } else {
+              await controller.completeActivity(activity.id);
+            }
+            return false;
+          },
+          background: Container(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            decoration: BoxDecoration(
+              color: attribute.color.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: attribute.color.withValues(alpha: 0.75),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isQuantity
+                      ? Icons.add_circle_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  color: attribute.color,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  isQuantity
+                      ? 'LOG PROGRESS'
+                      : 'COMPLETE (+${activity.xpReward} XP)',
+                  style: AppTypography.systemTag.copyWith(
+                    color: attribute.color,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          child: card,
         );
       },
     );

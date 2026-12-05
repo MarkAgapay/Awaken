@@ -13,12 +13,13 @@ import 'system_settings.dart';
 
 /// Complete persisted state envelope with schema versioning and cloud-sync metadata.
 ///
-/// Backward compatible with Schema v1, v2, and v3 snapshots.
+/// Backward compatible with Schema v1–v4 snapshots.
 class AppSnapshot {
   const AppSnapshot({
     required this.schemaVersion,
     required this.lastModifiedAt,
     this.lastSyncedAt,
+    required this.onboardingCompleted,
     required this.character,
     required this.attributes,
     required this.activities,
@@ -36,11 +37,12 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 4;
+  static const int currentSchemaVersion = 5;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
   final DateTime? lastSyncedAt;
+  final bool onboardingCompleted;
   final CharacterProfile character;
   final List<CharacterAttribute> attributes;
   final List<Activity> activities;
@@ -63,6 +65,7 @@ class AppSnapshot {
       schemaVersion: currentSchemaVersion,
       lastModifiedAt: timestamp,
       lastSyncedAt: null,
+      onboardingCompleted: false,
       character: CharacterProfile.initial(now: timestamp),
       attributes: CharacterAttribute.defaults(now: timestamp),
       activities: const [],
@@ -84,6 +87,7 @@ class AppSnapshot {
   AppSnapshot copyWith({
     DateTime? lastModifiedAt,
     DateTime? lastSyncedAt,
+    bool? onboardingCompleted,
     CharacterProfile? character,
     List<CharacterAttribute>? attributes,
     List<Activity>? activities,
@@ -104,6 +108,7 @@ class AppSnapshot {
       schemaVersion: currentSchemaVersion,
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
       character: character ?? this.character,
       attributes: attributes ?? this.attributes,
       activities: activities ?? this.activities,
@@ -128,6 +133,7 @@ class AppSnapshot {
       'schemaVersion': schemaVersion,
       'lastModifiedAt': lastModifiedAt.toIso8601String(),
       'lastSyncedAt': lastSyncedAt?.toIso8601String(),
+      'onboardingCompleted': onboardingCompleted,
       'character': character.toJson(),
       'attributes': attributes.map((e) => e.toJson()).toList(),
       'activities': activities.map((e) => e.toJson()).toList(),
@@ -148,6 +154,10 @@ class AppSnapshot {
 
   factory AppSnapshot.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
+
+    final character = json['character'] is Map<String, dynamic>
+        ? CharacterProfile.fromJson(json['character'] as Map<String, dynamic>)
+        : CharacterProfile.initial(now: now);
 
     final rawAttributes = (json['attributes'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
@@ -227,6 +237,14 @@ class AppSnapshot {
       now,
     );
 
+    // Existing v1-v4 players with progress bypass forced onboarding automatically
+    final hasExistingProgress = character.totalXp > 0 ||
+        rawActivities.isNotEmpty ||
+        rawCompletions.isNotEmpty ||
+        rawGrandQuests.isNotEmpty;
+    final onboardingCompleted =
+        json['onboardingCompleted'] as bool? ?? hasExistingProgress;
+
     return AppSnapshot(
       schemaVersion: currentSchemaVersion,
       lastModifiedAt:
@@ -234,9 +252,8 @@ class AppSnapshot {
       lastSyncedAt: json['lastSyncedAt'] != null
           ? DateTime.tryParse(json['lastSyncedAt'] as String)
           : null,
-      character: json['character'] is Map<String, dynamic>
-          ? CharacterProfile.fromJson(json['character'] as Map<String, dynamic>)
-          : CharacterProfile.initial(now: now),
+      onboardingCompleted: onboardingCompleted,
+      character: character,
       attributes: rawAttributes.isEmpty
           ? CharacterAttribute.defaults(now: now)
           : rawAttributes,

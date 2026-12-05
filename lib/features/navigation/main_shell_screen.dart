@@ -4,9 +4,11 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/level_up_overlay.dart';
 import '../../core/widgets/system_notification_banner.dart';
+import '../../core/widgets/xp_burst_overlay.dart';
 import '../../state/app_scope.dart';
 import '../character/character_screen.dart';
 import '../collection/collection_screen.dart';
+import '../onboarding/awakening_onboarding_screen.dart';
 import '../quests/quests_screen.dart';
 import '../tasks/tasks_screen.dart';
 import '../world/world_screen.dart';
@@ -67,6 +69,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
       return const _SystemLoadingScreen();
     }
 
+    if (!controller.onboardingCompleted) {
+      return const AwakeningOnboardingScreen();
+    }
+
     final activeLevelUp = controller.activeLevelUp;
 
     return Stack(
@@ -118,6 +124,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
           child: SystemNotificationBanner(
             notice: controller.activeNotice,
             onDismiss: controller.dismissNotice,
+          ),
+        ),
+
+        // Floating "+XX XP" feedback pill
+        Positioned.fill(
+          child: XpBurstOverlay(
+            event: controller.activeXpBurst,
+            settings: controller.settings,
+            onComplete: controller.dismissXpBurst,
           ),
         ),
 

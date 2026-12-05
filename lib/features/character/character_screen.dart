@@ -8,6 +8,7 @@ import '../../../core/widgets/ambient_particles.dart';
 import '../../../data/models/character_attribute.dart';
 import '../../../data/models/equipment_slot.dart';
 import '../../../state/app_scope.dart';
+import '../onboarding/awakening_onboarding_screen.dart';
 import 'widgets/attribute_radar_card.dart';
 import 'widgets/attribute_status_card.dart';
 import 'widgets/character_header_card.dart';
@@ -516,6 +517,24 @@ class CharacterScreen extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AwakeningOnboardingScreen(
+                                isReplay: true,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        label: const Text('REPLAY AWAKENING INTRO'),
+                      ),
                     ),
                   ],
                 ),
