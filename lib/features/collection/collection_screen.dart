@@ -5,10 +5,11 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../data/models/achievement.dart';
+import '../../../data/models/cosmetic_item.dart';
 import '../../../state/app_scope.dart';
 
 /// Collection screen housing real progression-driven Achievements,
-/// equippable Cosmetic Titles, and the Cosmetic Equipment/Badge foundation.
+/// equippable Cosmetic Titles, and equippable Cosmetic Equipment & Auras.
 class CollectionScreen extends StatefulWidget {
   const CollectionScreen({super.key});
 
@@ -23,7 +24,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final achievements = controller.achievements;
-    final unlockedCount = achievements.where((a) => a.isUnlocked).length;
+    final cosmetics = controller.cosmetics;
+    final unlockedAch = achievements.where((a) => a.isUnlocked).length;
+    final unlockedCos = cosmetics.where((c) => c.isUnlocked).length;
+
+    final badgeLabel = switch (_selectedTab) {
+      0 => '$unlockedAch / ${achievements.length} UNLOCKED',
+      1 => '${controller.unlockedTitles.length} UNLOCKED',
+      _ => '$unlockedCos / ${cosmetics.length} RELICS',
+    };
 
     return Container(
       decoration: const BoxDecoration(
@@ -38,8 +47,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('[ ARCHIVE & RELICS ]',
-                      style: AppTypography.systemTag),
+                  const Text(
+                    '[ ARCHIVE & RELICS ]',
+                    style: AppTypography.systemTag,
+                  ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -62,7 +73,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           ),
                         ),
                         child: Text(
-                          '$unlockedCount / ${achievements.length} UNLOCKED',
+                          badgeLabel,
                           style: AppTypography.caption.copyWith(
                             color: AppColors.cyan,
                             fontWeight: FontWeight.w700,
@@ -110,7 +121,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
               child: switch (_selectedTab) {
                 0 => _buildAchievementsList(achievements),
                 1 => _buildTitlesList(context),
-                _ => _buildCosmeticsFoundation(),
+                _ => _buildCosmeticsCatalog(context, cosmetics),
               },
             ),
           ],
@@ -316,96 +327,140 @@ class _CollectionScreenState extends State<CollectionScreen> {
     );
   }
 
-  Widget _buildCosmeticsFoundation() {
-    const categories = [
-      (
-        name: 'Cosmetic Weapons',
-        detail: 'Visual relics displayed on your Character status profile.',
-        icon: Icons.gavel_rounded,
-      ),
-      (
-        name: 'Attire & Mantles',
-        detail: 'Dark-fantasy cloaks and armor cosmetics earned through milestones.',
-        icon: Icons.checkroom_rounded,
-      ),
-      (
-        name: 'Resonance Auras',
-        detail: 'Custom holographic glow themes and status window particle tints.',
-        icon: Icons.flare_rounded,
-      ),
-      (
-        name: 'Honor Badges',
-        detail: 'Seasonal and Grand Quest emblems for your profile showcase.',
-        icon: Icons.military_tech_rounded,
-      ),
-    ];
+  Widget _buildCosmeticsCatalog(
+    BuildContext context,
+    List<CosmeticItem> cosmetics,
+  ) {
+    final controller = AppScope.of(context);
+    final equippedNames = {
+      for (final slot in controller.equipmentSlots)
+        if (slot.hasEquippedItem) slot.type: slot.equippedItemName!,
+    };
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       children: [
         SystemFrame(
           accentColor: AppColors.electricBlue,
-          glowIntensity: 0.18,
-          padding: const EdgeInsets.all(15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'PURELY COSMETIC REWARDS',
-                style: AppTypography.systemTag,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'All equipment, badges, and visual collectibles are cosmetic-only and never alter XP rates or progression balance. Expanded cosmetic catalogs unlock in upcoming phases.',
-                style: AppTypography.bodySmall,
-              ),
-            ],
+          glowIntensity: 0.16,
+          showCornerAccents: false,
+          padding: const EdgeInsets.all(14),
+          child: Text(
+            'Cosmetic relics alter your Character Status Window and equipment showcase only—never XP rates or progression balance.',
+            style: AppTypography.bodySmall,
           ),
         ),
-        const SizedBox(height: 14),
-        for (final item in categories) ...[
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceRpg.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.electricBlue.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(10),
+        const SizedBox(height: 12),
+        for (final item in cosmetics) ...[
+          Builder(
+            builder: (_) {
+              final unlocked = item.isUnlocked;
+              final equipped = equippedNames[item.slotType] == item.name;
+              final accent = unlocked ? item.accentColor : AppColors.textMuted;
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRpg.withValues(
+                    alpha: unlocked ? 0.94 : 0.58,
                   ),
-                  child: Icon(item.icon, size: 20, color: AppColors.iceBlue),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.name, style: AppTypography.titleSmall),
-                      const SizedBox(height: 2),
-                      Text(item.detail, style: AppTypography.bodySmall),
-                    ],
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: equipped
+                        ? accent.withValues(alpha: 0.85)
+                        : unlocked
+                            ? accent.withValues(alpha: 0.35)
+                            : AppColors.borderSubtle,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'SOON',
-                  style: AppTypography.caption.copyWith(
-                    fontSize: 9.5,
-                    letterSpacing: 1.0,
-                    color: AppColors.textMuted,
-                  ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: accent.withValues(alpha: unlocked ? 0.6 : 0.25),
+                        ),
+                      ),
+                      child: Icon(
+                        unlocked
+                            ? AttributeIcons.resolve(item.iconKey)
+                            : Icons.lock_outline_rounded,
+                        size: 21,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.name,
+                                  style: AppTypography.titleSmall.copyWith(
+                                    color: unlocked
+                                        ? AppColors.textPrimary
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                item.slotType.name.toUpperCase(),
+                                style: AppTypography.caption.copyWith(
+                                  fontSize: 9.5,
+                                  letterSpacing: 0.9,
+                                  color: accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            unlocked
+                                ? item.description
+                                : 'Requirement: ${item.unlockRequirement}',
+                            style: AppTypography.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (unlocked)
+                      equipped
+                          ? TextButton(
+                              onPressed: () =>
+                                  controller.unequipCosmeticSlot(item.slotType),
+                              child: const Text('EQUIPPED'),
+                            )
+                          : ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                backgroundColor:
+                                    accent.withValues(alpha: 0.22),
+                                side: BorderSide(
+                                  color: accent.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              onPressed: () =>
+                                  controller.equipCosmetic(item.id),
+                              child: const Text('EQUIP'),
+                            ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
-          const SizedBox(height: 10),
         ],
       ],
     );
@@ -446,8 +501,7 @@ class _SegmentButton extends StatelessWidget {
             label,
             textAlign: TextAlign.center,
             style: AppTypography.bodySmall.copyWith(
-              color:
-                  selected ? AppColors.textPrimary : AppColors.textSecondary,
+              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               fontSize: 12.5,
             ),

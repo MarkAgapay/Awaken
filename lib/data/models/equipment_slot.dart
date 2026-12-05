@@ -50,18 +50,22 @@ class EquipmentSlot {
         id: 'slot_aura',
         type: EquipmentSlotType.aura,
         label: 'Aura',
-        equippedItemName: 'Azure Spark (Default)',
+        equippedItemName: 'Azure Spark',
         unlockHint: 'Standard Awakening resonance',
       ),
     ];
   }
 
-  EquipmentSlot copyWith({String? equippedItemName}) {
+  EquipmentSlot copyWith({
+    String? equippedItemName,
+    bool clearEquipped = false,
+  }) {
     return EquipmentSlot(
       id: id,
       type: type,
       label: label,
-      equippedItemName: equippedItemName ?? this.equippedItemName,
+      equippedItemName:
+          clearEquipped ? null : (equippedItemName ?? this.equippedItemName),
       unlockHint: unlockHint,
     );
   }

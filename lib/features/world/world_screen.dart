@@ -6,10 +6,8 @@ import '../../../core/widgets/system_frame.dart';
 import '../../../state/app_scope.dart';
 import 'widgets/fantasy_realm_map.dart';
 
-/// World destination preparing the 2D dark-fantasy adventure map foundation.
-///
-/// Clearly communicates development phase while showcasing planned regions,
-/// dungeons, obstacles, and level-gated unlockable realms.
+/// World destination showcasing the 2D dark-fantasy realm chart with
+/// level-gated territory discovery tied to real character progression.
 class WorldScreen extends StatefulWidget {
   const WorldScreen({super.key});
 
@@ -22,7 +20,7 @@ class _WorldScreenState extends State<WorldScreen> {
     RealmRegion(
       id: 'region_sanctuary',
       name: 'Awakening Gate',
-      category: 'Starting Region',
+      category: 'Starting Territory',
       requiredLevel: 1,
       description:
           'The threshold where every Awakened begins. Real-life consistency builds the power needed to cross beyond the barrier.',
@@ -33,10 +31,10 @@ class _WorldScreenState extends State<WorldScreen> {
     RealmRegion(
       id: 'region_obsidian_rift',
       name: 'Obsidian Rift',
-      category: 'Dungeon Gate · Planned',
-      requiredLevel: 5,
+      category: 'Dungeon Gate',
+      requiredLevel: 3,
       description:
-          'A sealed rift where future weekly challenges and discipline trials will unfold as your character reaches Level 5.',
+          'A crackling rift beyond the outer wall. Charting this territory marks your transition from novice initiate to active challenger.',
       position: Offset(0.68, 0.58),
       icon: Icons.door_sliding_rounded,
       accentColor: AppColors.electricBlue,
@@ -44,10 +42,10 @@ class _WorldScreenState extends State<WorldScreen> {
     RealmRegion(
       id: 'region_iron_barrier',
       name: 'Shattered Bastion',
-      category: 'World Obstacle · Planned',
-      requiredLevel: 10,
+      category: 'World Obstacle',
+      requiredLevel: 7,
       description:
-          'An ancient blockade requiring balanced attribute progression to breach and open deeper realm territories.',
+          'An ancient blockade requiring sustained character progression to breach and open deeper realm territories.',
       position: Offset(0.32, 0.36),
       icon: Icons.shield_rounded,
       accentColor: Color(AppColors.soulHex),
@@ -55,10 +53,10 @@ class _WorldScreenState extends State<WorldScreen> {
     RealmRegion(
       id: 'region_astral_spire',
       name: 'Astral Spire',
-      category: 'Unlockable Realm · Planned',
-      requiredLevel: 20,
+      category: 'High-Tier Sanctuary',
+      requiredLevel: 15,
       description:
-          'High-tier sanctuary reserved for Ascendant characters. Unlocks rare cosmetic banners and world lore milestones.',
+          'A towering celestial citadel reserved for Ascendant characters who have proven enduring discipline across real life.',
       position: Offset(0.72, 0.22),
       icon: Icons.auto_awesome_rounded,
       accentColor: AppColors.warning,
@@ -71,6 +69,8 @@ class _WorldScreenState extends State<WorldScreen> {
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final level = controller.character.level;
+    final discoveredIds = controller.discoveredRegionIds;
+    final isDiscovered = discoveredIds.contains(_selectedRegion.id);
     final reachable = level >= _selectedRegion.requiredLevel;
 
     return Container(
@@ -87,29 +87,29 @@ class _WorldScreenState extends State<WorldScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    'Uncharted Territories',
+                    'Realm Territories',
                     style: AppTypography.titleLarge,
                   ),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
+                    horizontal: 10,
+                    vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.electricBlue.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(8),
+                    color: AppColors.surfaceRpg,
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(
-                      color: AppColors.electricBlue.withValues(alpha: 0.45),
+                      color: AppColors.cyan.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Text(
-                    'FOUNDATION',
+                    '${discoveredIds.length} / ${_regions.length} CHARTED',
                     style: AppTypography.caption.copyWith(
                       fontSize: 10,
-                      color: AppColors.iceBlue,
+                      color: AppColors.cyan,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 1.0,
+                      letterSpacing: 0.9,
                     ),
                   ),
                 ),
@@ -117,16 +117,16 @@ class _WorldScreenState extends State<WorldScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'The 2D illustrated adventure map will expand here in upcoming phases with unlockable territories, dungeon gates, and realm obstacles.',
+              'Raise your Character Level through Tasks and Grand Quests to unlock and chart new dark-fantasy territories.',
               style: AppTypography.bodySmall,
             ),
             const SizedBox(height: 16),
 
-            // 2D Illustrated Dark-Fantasy Map Canvas
             FantasyRealmMap(
               regions: _regions,
               selectedRegionId: _selectedRegion.id,
               characterLevel: level,
+              discoveredRegionIds: discoveredIds,
               onSelectRegion: (region) {
                 setState(() => _selectedRegion = region);
               },
@@ -134,11 +134,12 @@ class _WorldScreenState extends State<WorldScreen> {
 
             const SizedBox(height: 16),
 
-            // Selected Region Inspector
+            // Selected Region Inspector + Discovery action
             SystemFrame(
-              accentColor:
-                  reachable ? _selectedRegion.accentColor : AppColors.electricBlue,
-              glowIntensity: 0.2,
+              accentColor: isDiscovered
+                  ? _selectedRegion.accentColor
+                  : (reachable ? AppColors.warning : AppColors.electricBlue),
+              glowIntensity: 0.22,
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,25 +167,33 @@ class _WorldScreenState extends State<WorldScreen> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: reachable
+                          color: isDiscovered
                               ? AppColors.success.withValues(alpha: 0.14)
-                              : AppColors.abyss,
+                              : reachable
+                                  ? AppColors.warning.withValues(alpha: 0.16)
+                                  : AppColors.abyss,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: reachable
+                            color: isDiscovered
                                 ? AppColors.success.withValues(alpha: 0.5)
-                                : AppColors.borderSubtle,
+                                : reachable
+                                    ? AppColors.warning.withValues(alpha: 0.6)
+                                    : AppColors.borderSubtle,
                           ),
                         ),
                         child: Text(
-                          reachable
-                              ? 'LV. ${_selectedRegion.requiredLevel} MET'
-                              : 'REQUIRES LV. ${_selectedRegion.requiredLevel}',
+                          isDiscovered
+                              ? 'CHARTED'
+                              : (reachable
+                                  ? 'READY TO CHART'
+                                  : 'REQUIRES LV. ${_selectedRegion.requiredLevel}'),
                           style: AppTypography.caption.copyWith(
                             fontSize: 10,
-                            color: reachable
+                            color: isDiscovered
                                 ? AppColors.success
-                                : AppColors.textMuted,
+                                : (reachable
+                                    ? AppColors.warning
+                                    : AppColors.textMuted),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -201,22 +210,42 @@ class _WorldScreenState extends State<WorldScreen> {
                     _selectedRegion.description,
                     style: AppTypography.bodyMedium,
                   ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.abyss.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.borderSubtle),
-                    ),
-                    child: Text(
-                      'DEVELOPMENT STATUS: Map traversal and dungeon encounters are scheduled for a future phase. Continue completing Tasks and Habits to raise your Character Level (currently LV. $level).',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textSecondary,
+                  const SizedBox(height: 14),
+                  if (!isDiscovered && reachable)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          controller.discoverWorldRegion(
+                            regionId: _selectedRegion.id,
+                            regionName: _selectedRegion.name,
+                            requiredLevel: _selectedRegion.requiredLevel,
+                          );
+                        },
+                        icon: const Icon(Icons.explore_rounded, size: 18),
+                        label: Text(
+                          'CHART ${_selectedRegion.name.toUpperCase()}',
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.abyss.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.borderSubtle),
+                      ),
+                      child: Text(
+                        isDiscovered
+                            ? 'TERRITORY LOGGED: Interactive realm encounters and dungeon trials will expand inside charted territories in future phases.'
+                            : 'LOCKED: Reach Character Level ${_selectedRegion.requiredLevel} (currently LV. $level) to unlock and chart this territory.',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -33,12 +33,14 @@ class FantasyRealmMap extends StatelessWidget {
     required this.regions,
     required this.selectedRegionId,
     required this.characterLevel,
+    required this.discoveredRegionIds,
     required this.onSelectRegion,
   });
 
   final List<RealmRegion> regions;
   final String selectedRegionId;
   final int characterLevel;
+  final List<String> discoveredRegionIds;
   final ValueChanged<RealmRegion> onSelectRegion;
 
   @override
@@ -133,6 +135,7 @@ class FantasyRealmMap extends StatelessWidget {
                         region: region,
                         isSelected: region.id == selectedRegionId,
                         isReachable: characterLevel >= region.requiredLevel,
+                        isDiscovered: discoveredRegionIds.contains(region.id),
                         onTap: () => onSelectRegion(region),
                       ),
                     ),
@@ -192,17 +195,21 @@ class _MapNodePin extends StatelessWidget {
     required this.region,
     required this.isSelected,
     required this.isReachable,
+    required this.isDiscovered,
     required this.onTap,
   });
 
   final RealmRegion region;
   final bool isSelected;
   final bool isReachable;
+  final bool isDiscovered;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = isReachable ? region.accentColor : AppColors.textMuted;
+    final color = isDiscovered
+        ? region.accentColor
+        : (isReachable ? AppColors.warning : AppColors.textMuted);
 
     return GestureDetector(
       onTap: onTap,

@@ -55,6 +55,27 @@ class Achievement {
         rewardTitle: 'D-Rank Vanguard',
         iconKey: 'soul',
       ),
+      Achievement(
+        id: 'ach_first_milestone',
+        title: 'Pathfinder',
+        description: 'Complete your first Grand Quest milestone.',
+        rewardTitle: 'Quest Pathfinder',
+        iconKey: 'compass',
+      ),
+      Achievement(
+        id: 'ach_first_quest',
+        title: 'Campaign Victor',
+        description: 'Complete an entire Grand Quest campaign.',
+        rewardTitle: 'Grand Challenger',
+        iconKey: 'target',
+      ),
+      Achievement(
+        id: 'ach_realm_explorer',
+        title: 'Beyond the Gate',
+        description: 'Discover a new territory on the World Realm chart.',
+        rewardTitle: 'Rift Explorer',
+        iconKey: 'star',
+      ),
     ];
   }
 

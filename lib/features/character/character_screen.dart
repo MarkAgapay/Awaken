@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/attribute_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/ambient_particles.dart';
+import '../../../data/models/character_attribute.dart';
 import '../../../data/models/equipment_slot.dart';
 import '../../../state/app_scope.dart';
 import 'widgets/attribute_status_card.dart';
 import 'widgets/character_header_card.dart';
+import 'widgets/customize_attribute_sheet.dart';
 import 'widgets/edit_character_dialog.dart';
 import 'widgets/equipment_section.dart';
 
 /// Primary RPG Status Window screen displaying character level, XP,
-/// five core attributes, active title, and cosmetic equipment foundation.
+/// five customizable core attributes, active title, and cosmetic equipment.
 class CharacterScreen extends StatelessWidget {
   const CharacterScreen({super.key});
 
@@ -22,6 +25,7 @@ class CharacterScreen extends StatelessWidget {
     final attributes = controller.attributes;
     final progression = controller.progression;
     final settings = controller.settings;
+    final auraColor = controller.activeAuraColor;
 
     return Container(
       decoration: const BoxDecoration(
@@ -29,11 +33,12 @@ class CharacterScreen extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // Restrained atmospheric particles
+          // Restrained atmospheric particles tinted by active cosmetic Aura
           Positioned.fill(
             child: AmbientParticles(
               enabled: settings.visualEffectsEnabled && !settings.reducedMotion,
               particleCount: 16,
+              color: auraColor,
             ),
           ),
 
@@ -53,9 +58,11 @@ class CharacterScreen extends StatelessWidget {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 '[ STATUS WINDOW ]',
-                                style: AppTypography.systemTag,
+                                style: AppTypography.systemTag.copyWith(
+                                  color: auraColor,
+                                ),
                               ),
                               const SizedBox(height: 3),
                               Text(
@@ -98,6 +105,7 @@ class CharacterScreen extends StatelessWidget {
                             progression.characterProgressRatio(character),
                         xpEarnedToday: controller.xpEarnedToday,
                         completionsToday: controller.totalCompletionsToday,
+                        auraColor: auraColor,
                         onEditIdentity: () => _showEditIdentityDialog(context),
                       ),
 
@@ -110,7 +118,7 @@ class CharacterScreen extends StatelessWidget {
                             width: 3,
                             height: 15,
                             decoration: BoxDecoration(
-                              color: AppColors.cyan,
+                              color: auraColor,
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),
@@ -124,9 +132,10 @@ class CharacterScreen extends StatelessWidget {
                           ),
                           const Spacer(),
                           Text(
-                            '5 ACTIVE',
+                            'TAP TO CUSTOMIZE',
                             style: AppTypography.caption.copyWith(
-                              letterSpacing: 1.1,
+                              fontSize: 10,
+                              letterSpacing: 0.9,
                             ),
                           ),
                         ],
@@ -144,16 +153,18 @@ class CharacterScreen extends StatelessWidget {
                               progression.attributeProgressRatio(attr),
                           isHighlighted:
                               controller.highlightedAttributeId == attr.id,
+                          onTap: () => _showCustomizeAttributeSheet(context, attr),
                         ),
                         const SizedBox(height: 10),
                       ],
 
                       const SizedBox(height: 10),
 
-                      // Cosmetic Equipment & Appearance Foundation
+                      // Cosmetic Equipment & Appearance
                       EquipmentSection(
                         slots: controller.equipmentSlots,
-                        onSlotTapped: (slot) => _showEquipmentInfo(context, slot),
+                        onSlotTapped: (slot) =>
+                            _showEquipmentSelector(context, slot),
                       ),
                     ]),
                   ),
@@ -173,43 +184,167 @@ class CharacterScreen extends StatelessWidget {
     );
   }
 
-  void _showEquipmentInfo(BuildContext context, EquipmentSlot slot) {
+  void _showCustomizeAttributeSheet(
+    BuildContext context,
+    CharacterAttribute attribute,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => CustomizeAttributeSheet(attribute: attribute),
+    );
+  }
+
+  void _showEquipmentSelector(BuildContext context, EquipmentSlot slot) {
     showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) {
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'COSMETIC SLOT · ${slot.label.toUpperCase()}',
-                  style: AppTypography.systemTag,
+          child: Builder(
+            builder: (innerContext) {
+              final controller = AppScope.of(innerContext);
+              final liveSlot = controller.equipmentSlots.firstWhere(
+                (s) => s.id == slot.id,
+                orElse: () => slot,
+              );
+              final slotCosmetics = controller.cosmetics
+                  .where((c) => c.slotType == slot.type)
+                  .toList();
+
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'COSMETIC SLOT · ${slot.label.toUpperCase()}',
+                                style: AppTypography.systemTag,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Select ${slot.label} Cosmetic',
+                                style: AppTypography.titleLarge,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (liveSlot.hasEquippedItem)
+                          TextButton(
+                            onPressed: () async {
+                              await controller.unequipCosmeticSlot(slot.type);
+                            },
+                            child: const Text('UNEQUIP'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Purely cosmetic presentation — never alters XP or gameplay balance.',
+                      style: AppTypography.bodySmall,
+                    ),
+                    const SizedBox(height: 14),
+                    for (final item in slotCosmetics) ...[
+                      Builder(
+                        builder: (_) {
+                          final equipped =
+                              liveSlot.equippedItemName == item.name;
+                          final unlocked = item.isUnlocked;
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceRpg.withValues(
+                                alpha: unlocked ? 0.94 : 0.55,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: equipped
+                                    ? item.accentColor.withValues(alpha: 0.8)
+                                    : AppColors.borderSubtle,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: (unlocked
+                                            ? item.accentColor
+                                            : AppColors.textMuted)
+                                        .withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    unlocked
+                                        ? AttributeIcons.resolve(item.iconKey)
+                                        : Icons.lock_outline_rounded,
+                                    size: 20,
+                                    color: unlocked
+                                        ? item.accentColor
+                                        : AppColors.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        style: AppTypography.titleSmall.copyWith(
+                                          color: unlocked
+                                              ? AppColors.textPrimary
+                                              : AppColors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        unlocked
+                                            ? item.description
+                                            : 'Unlock: ${item.unlockRequirement}',
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (unlocked)
+                                  equipped
+                                      ? Text(
+                                          'ACTIVE',
+                                          style: AppTypography.caption.copyWith(
+                                            color: item.accentColor,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        )
+                                      : TextButton(
+                                          onPressed: () async {
+                                            await controller
+                                                .equipCosmetic(item.id);
+                                          },
+                                          child: const Text('EQUIP'),
+                                        ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  slot.hasEquippedItem
-                      ? slot.equippedItemName!
-                      : 'No Cosmetic Equipped',
-                  style: AppTypography.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${slot.unlockHint}. Cosmetic equipment alters visual presentation only and never grants gameplay advantages.',
-                  style: AppTypography.bodyMedium,
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                    child: const Text('CLOSE'),
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         );
       },

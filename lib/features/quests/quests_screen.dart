@@ -2,256 +2,423 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/widgets/system_frame.dart';
+import '../../../data/models/grand_quest.dart';
+import '../../../state/app_scope.dart';
+import 'widgets/grand_quest_card.dart';
+import 'widgets/grand_quest_form_sheet.dart';
 
-class _GrandQuestBlueprint {
-  const _GrandQuestBlueprint({
-    required this.title,
-    required this.attributeLabel,
-    required this.accentColor,
-    required this.icon,
-    required this.summary,
-    required this.milestones,
-  });
-
-  final String title;
-  final String attributeLabel;
-  final Color accentColor;
-  final IconData icon;
-  final String summary;
-  final List<String> milestones;
-}
-
-/// Grand Quests interface foundation for long-term multi-milestone real-life goals.
-class QuestsScreen extends StatelessWidget {
+/// Fully functional Grand Quests screen for managing long-term real-life goals
+/// divided into milestones with XP rewards and completion bonuses.
+class QuestsScreen extends StatefulWidget {
   const QuestsScreen({super.key});
 
-  static const List<_GrandQuestBlueprint> _blueprints = [
-    _GrandQuestBlueprint(
+  @override
+  State<QuestsScreen> createState() => _QuestsScreenState();
+}
+
+class _QuestsScreenState extends State<QuestsScreen> {
+  int _selectedTab = 0;
+
+  static const List<QuestDraftPreset> _starterBlueprints = [
+    QuestDraftPreset(
       title: 'Arcane Engineer: Learn Programming',
-      attributeLabel: 'Intelligence · Achievement',
-      accentColor: Color(AppColors.intelligenceHex),
-      icon: Icons.code_rounded,
-      summary:
-          'Break down a major technical discipline into concrete project milestones.',
+      description:
+          'Master a programming language through progressive real-world projects.',
+      attributeKey: 'intelligence',
+      bonusXp: 150,
       milestones: [
-        'Complete core language fundamentals',
-        'Build and ship first standalone project',
-        'Publish a complete portfolio application',
+        (title: 'Complete core language fundamentals', xpReward: 50),
+        (title: 'Build and test a small utility app', xpReward: 75),
+        (title: 'Ship a complete standalone portfolio project', xpReward: 100),
       ],
     ),
-    _GrandQuestBlueprint(
+    QuestDraftPreset(
       title: 'Iron Vessel: Fitness Transformation',
-      attributeLabel: 'Strength · Discipline',
-      accentColor: Color(AppColors.strengthHex),
-      icon: Icons.fitness_center_rounded,
-      summary:
-          'Long-horizon physical conditioning structured into measurable benchmarks.',
+      description:
+          'Build lasting strength and endurance across structured conditioning phases.',
+      attributeKey: 'strength',
+      bonusXp: 150,
       milestones: [
-        'Establish a 4-week training cadence',
-        'Hit progressive endurance & strength targets',
-        'Complete a landmark personal athletic event',
+        (title: 'Complete 4 consecutive weeks of training', xpReward: 60),
+        (title: 'Hit a new personal endurance or strength record', xpReward: 80),
+        (title: 'Finish a landmark athletic challenge', xpReward: 100),
       ],
     ),
-    _GrandQuestBlueprint(
+    QuestDraftPreset(
       title: 'Resonant Craft: Master an Instrument',
-      attributeLabel: 'Soul · Discipline',
-      accentColor: Color(AppColors.soulHex),
-      icon: Icons.music_note_rounded,
-      summary:
-          'Guided creative mastery combining consistent practice with performance milestones.',
+      description:
+          'Combine daily practice with concrete musical performance milestones.',
+      attributeKey: 'soul',
+      bonusXp: 120,
       milestones: [
-        'Master foundational scales & rhythm',
-        'Perform first full composition from memory',
-        'Record an original or advanced recital piece',
+        (title: 'Master foundational scales and timing', xpReward: 50),
+        (title: 'Perform a full piece smoothly from memory', xpReward: 75),
+        (title: 'Record an original or recital performance', xpReward: 90),
       ],
     ),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.rpgBackdropGradient,
-      ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-          children: [
-            const Text('[ GRAND QUESTS ]', style: AppTypography.systemTag),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Long-Term Campaigns',
-                    style: AppTypography.titleLarge,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.electricBlue.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: AppColors.electricBlue.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Text(
-                    'PHASE 2',
-                    style: AppTypography.caption.copyWith(
-                      fontSize: 10,
-                      color: AppColors.iceBlue,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
+    final controller = AppScope.of(context);
+    final activeQuests = controller.activeGrandQuests;
+    final completedQuests = controller.completedGrandQuests;
 
-            // Status Banner explaining current foundation state
-            SystemFrame(
-              accentColor: AppColors.cyan,
-              glowIntensity: 0.2,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.flag_rounded,
-                        size: 18,
-                        color: AppColors.cyan,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'QUEST SYSTEM INITIALIZING',
-                        style: AppTypography.systemTag.copyWith(fontSize: 10.5),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Grand Quests will transform ambitious multi-month goals into structured milestone chains with bonus XP and cosmetic rewards.',
-                    style: AppTypography.bodyMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'For this foundation build, use the Tasks tab to track daily Habits and Tasks. Below are architectural previews of how Grand Quests will be structured.',
-                    style: AppTypography.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            Text(
-              'QUEST BLUEPRINT PREVIEWS',
-              style: AppTypography.caption.copyWith(
-                letterSpacing: 1.3,
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            for (final quest in _blueprints) ...[
-              _QuestBlueprintCard(blueprint: quest),
-              const SizedBox(height: 12),
-            ],
-          ],
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openQuestForm(context),
+        backgroundColor: AppColors.electricBlue,
+        foregroundColor: AppColors.textPrimary,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text(
+          'New Quest',
+          style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.4),
         ),
       ),
-    );
-  }
-}
-
-class _QuestBlueprintCard extends StatelessWidget {
-  const _QuestBlueprintCard({required this.blueprint});
-
-  final _GrandQuestBlueprint blueprint;
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = blueprint.accentColor;
-
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceRpg.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accent.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: AppColors.rpgBackdropGradient,
+        ),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: accent.withValues(alpha: 0.4)),
-                ),
-                child: Icon(blueprint.icon, size: 20, color: accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      blueprint.title,
-                      style: AppTypography.titleMedium,
+                    const Text('[ GRAND QUESTS ]',
+                        style: AppTypography.systemTag),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Long-Term Campaigns',
+                            style: AppTypography.titleLarge,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceRpg,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: AppColors.cyan.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            '${activeQuests.length} ACTIVE',
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.cyan,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      blueprint.attributeLabel,
-                      style: AppTypography.caption.copyWith(
-                        color: accent,
-                        fontWeight: FontWeight.w600,
+                    const SizedBox(height: 12),
+
+                    // Segmented tab bar
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: AppColors.abyss.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          _QuestTabButton(
+                            label: 'Active (${activeQuests.length})',
+                            selected: _selectedTab == 0,
+                            onTap: () => setState(() => _selectedTab = 0),
+                          ),
+                          _QuestTabButton(
+                            label: 'Cleared (${completedQuests.length})',
+                            selected: _selectedTab == 1,
+                            onTap: () => setState(() => _selectedTab = 1),
+                          ),
+                          _QuestTabButton(
+                            label: 'Blueprints',
+                            selected: _selectedTab == 2,
+                            onTap: () => setState(() => _selectedTab = 2),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
+
+              Expanded(
+                child: switch (_selectedTab) {
+                  0 => _buildQuestList(context, activeQuests, isCompleted: false),
+                  1 =>
+                    _buildQuestList(context, completedQuests, isCompleted: true),
+                  _ => _buildBlueprints(context),
+                },
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(blueprint.summary, style: AppTypography.bodySmall),
-          const SizedBox(height: 12),
-          for (var i = 0; i < blueprint.milestones.length; i++) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.radio_button_unchecked_rounded,
-                  size: 15,
-                  color: AppColors.textMuted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuestList(
+    BuildContext context,
+    List<GrandQuest> quests, {
+    required bool isCompleted,
+  }) {
+    final controller = AppScope.of(context);
+
+    if (quests.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRpg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.cyan.withValues(alpha: 0.4)),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Milestone ${i + 1}: ${blueprint.milestones[i]}',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: AppColors.textSecondary,
+                child: Icon(
+                  isCompleted ? Icons.emoji_events_outlined : Icons.flag_rounded,
+                  size: 28,
+                  color: AppColors.cyan,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isCompleted
+                    ? 'No cleared Grand Quests yet'
+                    : 'No active Grand Quests',
+                textAlign: TextAlign.center,
+                style: AppTypography.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isCompleted
+                    ? 'Complete every milestone in a Grand Quest to claim its completion bonus XP.'
+                    : 'Break a major real-life goal into milestones—or adopt a starter blueprint to begin immediately.',
+                textAlign: TextAlign.center,
+                style: AppTypography.bodySmall,
+              ),
+              if (!isCompleted) ...[
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: () => _openQuestForm(context),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Create Quest'),
                     ),
-                  ),
+                    OutlinedButton(
+                      onPressed: () => setState(() => _selectedTab = 2),
+                      child: const Text('Browse Blueprints'),
+                    ),
+                  ],
                 ),
               ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      itemCount: quests.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 14),
+      itemBuilder: (context, index) {
+        final quest = quests[index];
+        return GrandQuestCard(
+          quest: quest,
+          attribute: controller.attributeById(quest.attributeId),
+          onCompleteMilestone: (milestoneId) {
+            controller.completeQuestMilestone(
+              questId: quest.id,
+              milestoneId: milestoneId,
+            );
+          },
+          onEdit: () => _openQuestForm(context, existing: quest),
+          onDelete: () => _confirmDelete(context, quest),
+        );
+      },
+    );
+  }
+
+  Widget _buildBlueprints(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      itemCount: _starterBlueprints.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final blueprint = _starterBlueprints[index];
+        final totalXp = blueprint.milestones
+                .fold<int>(0, (sum, m) => sum + m.xpReward) +
+            blueprint.bonusXp;
+
+        return Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceRpg.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: AppColors.electricBlue.withValues(alpha: 0.35),
             ),
-            if (i < blueprint.milestones.length - 1) const SizedBox(height: 6),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      blueprint.title,
+                      style: AppTypography.titleMedium,
+                    ),
+                  ),
+                  Text(
+                    '+$totalXp XP',
+                    style: AppTypography.statValue.copyWith(
+                      color: AppColors.cyan,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(blueprint.description, style: AppTypography.bodySmall),
+              const SizedBox(height: 10),
+              for (var i = 0; i < blueprint.milestones.length; i++) ...[
+                Text(
+                  '${i + 1}. ${blueprint.milestones[i].title} (+${blueprint.milestones[i].xpReward} XP)',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _openQuestForm(context, preset: blueprint),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                  label: const Text('ADOPT & CUSTOMIZE'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _openQuestForm(
+    BuildContext context, {
+    GrandQuest? existing,
+    QuestDraftPreset? preset,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => GrandQuestFormSheet(
+        existingQuest: existing,
+        preset: preset,
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context, GrandQuest quest) async {
+    final controller = AppScope.read(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Remove Grand Quest?'),
+          content: Text(
+            'Remove "${quest.title}"? All XP earned from completed milestones will be retained.',
+            style: AppTypography.bodyMedium,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('REMOVE'),
+            ),
           ],
-        ],
+        );
+      },
+    );
+    if (confirmed == true) {
+      await controller.deleteGrandQuest(quest.id);
+    }
+  }
+}
+
+class _QuestTabButton extends StatelessWidget {
+  const _QuestTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.electricBlue.withValues(alpha: 0.25)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected
+                  ? AppColors.cyan.withValues(alpha: 0.65)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySmall.copyWith(
+              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 12,
+            ),
+          ),
+        ),
       ),
     );
   }

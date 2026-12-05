@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -17,10 +18,7 @@ enum _TasksFilter {
 }
 
 /// Primary productivity screen for creating, managing, and completing
-/// real-life Habits and Tasks.
-///
-/// Designed with the clean, organized Productivity visual personality:
-/// fast navigation, high contrast, minimal visual noise, immediate XP feedback.
+/// real-life Habits and Tasks with flexible tracking rules.
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
 
@@ -194,7 +192,6 @@ class _TasksScreenState extends State<TasksScreen> {
 
             const SizedBox(height: 12),
 
-            // Activity list or Completed history
             Expanded(
               child: _filter == _TasksFilter.completed
                   ? _buildCompletedView(
@@ -214,10 +211,13 @@ class _TasksScreenState extends State<TasksScreen> {
     final controller = AppScope.of(context);
 
     if (items.isEmpty) {
-      final hasFilter = _attributeFilterId != null || _filter != _TasksFilter.all;
+      final hasFilter =
+          _attributeFilterId != null || _filter != _TasksFilter.all;
       return _EmptyState(
         icon: Icons.bolt_rounded,
-        title: hasFilter ? 'No matching objectives' : 'No objectives registered yet',
+        title: hasFilter
+            ? 'No matching objectives'
+            : 'No objectives registered yet',
         message: hasFilter
             ? 'Adjust your filter or register a new activity under this category.'
             : 'Create your first Habit or Task to start earning real XP for your Character and Core Attributes.',
@@ -238,7 +238,11 @@ class _TasksScreenState extends State<TasksScreen> {
           attribute: attribute,
           completionsToday:
               controller.completionsTodayForActivity(activity.id),
+          quantityToday: controller.quantityTodayForActivity(activity.id),
+          streakDays: controller.streakDaysForActivity(activity.id),
+          isDoneTodayOnce: controller.isDailyOnceCompletedToday(activity),
           onComplete: () => controller.completeActivity(activity.id),
+          onLogQuantity: () => _openQuantitySheet(context, activity),
           onEdit: () => _openActivityForm(context, existing: activity),
           onDelete: () => _confirmDelete(context, activity),
         );
@@ -258,7 +262,7 @@ class _TasksScreenState extends State<TasksScreen> {
         icon: Icons.history_rounded,
         title: 'No completed objectives yet',
         message:
-            'Completed tasks and logged habit completions will be recorded here permanently.',
+            'Completed tasks, Grand Quest milestones, and logged habit entries will be recorded here permanently.',
       );
     }
 
@@ -280,7 +284,11 @@ class _TasksScreenState extends State<TasksScreen> {
               activity: task,
               attribute: controller.attributeById(task.attributeId),
               completionsToday: 0,
+              quantityToday: 0,
+              streakDays: 0,
+              isDoneTodayOnce: false,
               onComplete: () async {},
+              onLogQuantity: () {},
               onEdit: () {},
               onDelete: () => _confirmDelete(context, task),
             ),
@@ -316,6 +324,95 @@ class _TasksScreenState extends State<TasksScreen> {
       isScrollControlled: true,
       builder: (_) => ActivityFormSheet(existingActivity: existing),
     );
+  }
+
+  void _openQuantitySheet(BuildContext context, Activity activity) {
+    final controller = AppScope.read(context);
+    final currentQty = controller.quantityTodayForActivity(activity.id);
+    final target = (activity.trackingRule.targetCount ?? 10).clamp(1, 100000);
+    final unit = (activity.trackingRule.unitLabel?.trim().isNotEmpty == true)
+        ? activity.trackingRule.unitLabel!.trim()
+        : 'units';
+    final remaining = (target - (currentQty % target)).clamp(1, target);
+    final qtyController = TextEditingController(text: '$remaining');
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final bottomInset = MediaQuery.of(sheetContext).viewInsets.bottom;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('LOG QUANTITY', style: AppTypography.systemTag),
+                  const SizedBox(height: 4),
+                  Text(activity.title, style: AppTypography.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Today: $currentQty / $target $unit (+${activity.xpReward} XP per $target $unit)',
+                    style: AppTypography.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in {1, 5, 10, remaining})
+                        ActionChip(
+                          label: Text(
+                            preset == remaining && remaining > 1
+                                ? '+$preset (Finish Target)'
+                                : '+$preset $unit',
+                          ),
+                          onPressed: () {
+                            qtyController.text = '$preset';
+                          },
+                          backgroundColor: AppColors.surfaceInput,
+                          side: const BorderSide(color: AppColors.borderSubtle),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: qtyController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: 'Amount to add',
+                      suffixText: unit,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final amount =
+                            int.tryParse(qtyController.text.trim()) ?? 0;
+                        if (amount < 1) return;
+                        Navigator.of(sheetContext).pop();
+                        await controller.completeActivity(
+                          activity.id,
+                          quantity: amount,
+                        );
+                      },
+                      child: const Text('LOG PROGRESS'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ).whenComplete(qtyController.dispose);
   }
 
   Future<void> _confirmDelete(BuildContext context, Activity activity) async {

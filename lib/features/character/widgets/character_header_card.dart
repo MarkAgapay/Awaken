@@ -19,6 +19,7 @@ class CharacterHeaderCard extends StatelessWidget {
     required this.progressRatio,
     required this.xpEarnedToday,
     required this.completionsToday,
+    required this.auraColor,
     required this.onEditIdentity,
   });
 
@@ -28,12 +29,13 @@ class CharacterHeaderCard extends StatelessWidget {
   final double progressRatio;
   final int xpEarnedToday;
   final int completionsToday;
+  final Color auraColor;
   final VoidCallback onEditIdentity;
 
   @override
   Widget build(BuildContext context) {
     return SystemFrame(
-      accentColor: AppColors.cyan,
+      accentColor: auraColor,
       glowIntensity: 0.34,
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -46,7 +48,7 @@ class CharacterHeaderCard extends StatelessWidget {
               // Original glowing avatar crest placeholder
               GestureDetector(
                 onTap: onEditIdentity,
-                child: const _CharacterAvatarEmblem(),
+                child: _CharacterAvatarEmblem(auraColor: auraColor),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -287,10 +289,11 @@ class _MiniMetric extends StatelessWidget {
   }
 }
 
-/// Original geometric rune-crested avatar placeholder designed for future
-/// character portrait and cosmetic aura customization.
+/// Original geometric rune-crested avatar placeholder reflecting the active Aura.
 class _CharacterAvatarEmblem extends StatelessWidget {
-  const _CharacterAvatarEmblem();
+  const _CharacterAvatarEmblem({required this.auraColor});
+
+  final Color auraColor;
 
   @override
   Widget build(BuildContext context) {
@@ -298,12 +301,12 @@ class _CharacterAvatarEmblem extends StatelessWidget {
       width: 66,
       height: 66,
       child: CustomPaint(
-        painter: _HexCrestPainter(),
-        child: const Center(
+        painter: _HexCrestPainter(auraColor: auraColor),
+        child: Center(
           child: Icon(
             Icons.person_rounded,
             size: 32,
-            color: AppColors.iceBlue,
+            color: auraColor,
           ),
         ),
       ),
@@ -312,6 +315,10 @@ class _CharacterAvatarEmblem extends StatelessWidget {
 }
 
 class _HexCrestPainter extends CustomPainter {
+  const _HexCrestPainter({required this.auraColor});
+
+  final Color auraColor;
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
@@ -335,20 +342,21 @@ class _HexCrestPainter extends CustomPainter {
     final fillPaint = Paint()
       ..shader = RadialGradient(
         colors: [
-          AppColors.electricBlue.withValues(alpha: 0.32),
+          auraColor.withValues(alpha: 0.3),
           AppColors.surfaceRpg,
         ],
       ).createShader(Rect.fromCircle(center: center, radius: radius));
 
     final strokePaint = Paint()
-      ..color = AppColors.cyan.withValues(alpha: 0.75)
+      ..color = auraColor.withValues(alpha: 0.8)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
+      ..strokeWidth = 1.6;
 
     canvas.drawPath(hexPath, fillPaint);
     canvas.drawPath(hexPath, strokePaint);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _HexCrestPainter oldDelegate) =>
+      oldDelegate.auraColor != auraColor;
 }

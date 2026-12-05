@@ -15,20 +15,27 @@ class AttributeStatusCard extends StatelessWidget {
     required this.xpToNextLevel,
     required this.progressRatio,
     this.isHighlighted = false,
+    this.onTap,
   });
 
   final CharacterAttribute attribute;
   final int xpToNextLevel;
   final double progressRatio;
   final bool isHighlighted;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final accent = attribute.color;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      padding: const EdgeInsets.all(14),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surfaceRpg.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(14),
@@ -148,6 +155,8 @@ class AttributeStatusCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+        ),
       ),
     );
   }

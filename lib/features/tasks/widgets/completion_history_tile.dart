@@ -65,9 +65,13 @@ class CompletionHistoryTile extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '+${completion.xpAwarded} XP',
+            completion.xpAwarded > 0
+                ? '+${completion.xpAwarded} XP'
+                : '+${completion.quantity} logged',
             style: AppTypography.statValue.copyWith(
-              color: AppColors.cyan,
+              color: completion.xpAwarded > 0
+                  ? AppColors.cyan
+                  : AppColors.textSecondary,
               fontSize: 12.5,
             ),
           ),

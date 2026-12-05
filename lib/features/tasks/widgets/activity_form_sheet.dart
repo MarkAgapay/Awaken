@@ -8,7 +8,8 @@ import '../../../core/theme/app_typography.dart';
 import '../../../data/models/activity.dart';
 import '../../../state/app_scope.dart';
 
-/// Modal bottom sheet for creating or editing a Habit or Task.
+/// Modal bottom sheet for creating or editing a Habit or Task, including
+/// flexible habit tracking rules (once-daily, multi-completion, quantity-based).
 class ActivityFormSheet extends StatefulWidget {
   const ActivityFormSheet({
     super.key,
@@ -26,6 +27,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _xpController;
+  late final TextEditingController _targetCountController;
+  late final TextEditingController _unitLabelController;
 
   late ActivityType _selectedType;
   late TrackingMode _selectedTrackingMode;
@@ -47,6 +50,15 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _selectedType = existing?.type ?? ActivityType.habit;
     _selectedTrackingMode = existing?.trackingRule.mode ??
         TrackingRule.defaultFor(_selectedType).mode;
+
+    _targetCountController = TextEditingController(
+      text: existing?.trackingRule.targetCount != null
+          ? '${existing!.trackingRule.targetCount}'
+          : (_selectedTrackingMode == TrackingMode.quantityBased ? '20' : ''),
+    );
+    _unitLabelController = TextEditingController(
+      text: existing?.trackingRule.unitLabel ?? 'mins',
+    );
   }
 
   @override
@@ -65,6 +77,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _titleController.dispose();
     _descriptionController.dispose();
     _xpController.dispose();
+    _targetCountController.dispose();
+    _unitLabelController.dispose();
     super.dispose();
   }
 
@@ -75,13 +89,47 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     });
   }
 
+  void _onTrackingModeChanged(TrackingMode mode) {
+    setState(() {
+      _selectedTrackingMode = mode;
+      if (mode == TrackingMode.quantityBased &&
+          _targetCountController.text.trim().isEmpty) {
+        _targetCountController.text = '20';
+      }
+    });
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final controller = AppScope.read(context);
     final xp = int.tryParse(_xpController.text.trim()) ??
         ProgressionConfig.defaultActivityXp;
     final attributeId = _selectedAttributeId ?? controller.attributes.first.id;
-    final rule = TrackingRule(mode: _selectedTrackingMode);
+
+    int? targetCount;
+    String? unitLabel;
+    if (_selectedType == ActivityType.habit) {
+      final parsedTarget = int.tryParse(_targetCountController.text.trim());
+      if (_selectedTrackingMode == TrackingMode.quantityBased) {
+        targetCount = (parsedTarget != null && parsedTarget > 0)
+            ? parsedTarget
+            : 10;
+        final trimmedUnit = _unitLabelController.text.trim();
+        unitLabel = trimmedUnit.isNotEmpty ? trimmedUnit : 'units';
+      } else if (_selectedTrackingMode == TrackingMode.dailyMultiple &&
+          parsedTarget != null &&
+          parsedTarget > 0) {
+        targetCount = parsedTarget;
+      }
+    }
+
+    final rule = TrackingRule(
+      mode: _selectedType == ActivityType.task
+          ? TrackingMode.singleCompletion
+          : _selectedTrackingMode,
+      targetCount: targetCount,
+      unitLabel: unitLabel,
+    );
 
     if (_isEditing) {
       await controller.updateActivity(
@@ -127,7 +175,6 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Drag handle
                 Center(
                   child: Container(
                     width: 40,
@@ -174,6 +221,106 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                     ),
                   ],
                 ),
+
+                // Flexible Habit Tracking Rules
+                if (_selectedType == ActivityType.habit) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'TRACKING RULE',
+                    style: AppTypography.caption.copyWith(
+                      letterSpacing: 1.2,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TrackingModeChip(
+                          label: 'Multi',
+                          selected:
+                              _selectedTrackingMode == TrackingMode.dailyMultiple,
+                          onTap: () =>
+                              _onTrackingModeChanged(TrackingMode.dailyMultiple),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _TrackingModeChip(
+                          label: 'Once Daily',
+                          selected:
+                              _selectedTrackingMode == TrackingMode.dailyOnce,
+                          onTap: () =>
+                              _onTrackingModeChanged(TrackingMode.dailyOnce),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _TrackingModeChip(
+                          label: 'Quantity',
+                          selected:
+                              _selectedTrackingMode == TrackingMode.quantityBased,
+                          onTap: () =>
+                              _onTrackingModeChanged(TrackingMode.quantityBased),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_selectedTrackingMode == TrackingMode.dailyMultiple) ...[
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _targetCountController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Daily Target Count (optional)',
+                        hintText: 'Leave blank for open-ended logging',
+                      ),
+                    ),
+                  ],
+                  if (_selectedTrackingMode == TrackingMode.quantityBased) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _targetCountController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Daily Target',
+                              hintText: 'e.g., 20',
+                            ),
+                            validator: (val) {
+                              if (_selectedType == ActivityType.habit &&
+                                  _selectedTrackingMode ==
+                                      TrackingMode.quantityBased) {
+                                final n = int.tryParse(val?.trim() ?? '');
+                                if (n == null || n < 1) {
+                                  return 'Min 1';
+                                }
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _unitLabelController,
+                            decoration: const InputDecoration(
+                              labelText: 'Unit',
+                              hintText: 'pages, mins, reps',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+
                 const SizedBox(height: 16),
 
                 // Title field
@@ -232,9 +379,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                       backgroundColor: AppColors.surfaceInput,
                       selectedColor: attr.color.withValues(alpha: 0.2),
                       side: BorderSide(
-                        color: selected
-                            ? attr.color
-                            : AppColors.borderSubtle,
+                        color: selected ? attr.color : AppColors.borderSubtle,
                       ),
                       labelStyle: AppTypography.bodySmall.copyWith(
                         color: selected
@@ -250,7 +395,10 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
 
                 // XP Reward input & presets
                 Text(
-                  'XP REWARD (AWARDED TO ATTRIBUTE & CHARACTER)',
+                  _selectedType == ActivityType.habit &&
+                          _selectedTrackingMode == TrackingMode.quantityBased
+                      ? 'XP REWARD (PER COMPLETED TARGET)'
+                      : 'XP REWARD (AWARDED TO ATTRIBUTE & CHARACTER)',
                   style: AppTypography.caption.copyWith(
                     letterSpacing: 1.1,
                     color: AppColors.textSecondary,
@@ -299,10 +447,10 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                     final parsed = int.tryParse(value?.trim() ?? '');
                     if (parsed == null ||
                         parsed < ProgressionConfig.minActivityXp) {
-                      return 'Enter an XP reward of at least ${ProgressionConfig.minActivityXp}.';
+                      return 'Enter at least ${ProgressionConfig.minActivityXp} XP.';
                     }
                     if (parsed > ProgressionConfig.maxActivityXp) {
-                      return 'Maximum XP reward is ${ProgressionConfig.maxActivityXp}.';
+                      return 'Maximum is ${ProgressionConfig.maxActivityXp} XP.';
                     }
                     return null;
                   },
@@ -310,7 +458,6 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
 
                 const SizedBox(height: 20),
 
-                // Submit CTA
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
@@ -322,6 +469,48 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackingModeChip extends StatelessWidget {
+  const _TrackingModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.electricBlue.withValues(alpha: 0.2)
+              : AppColors.surfaceInput,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? AppColors.cyan : AppColors.borderSubtle,
+          ),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodySmall.copyWith(
+            fontSize: 12,
+            color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),

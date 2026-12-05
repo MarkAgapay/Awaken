@@ -3,10 +3,15 @@ import 'activity.dart';
 import 'activity_completion.dart';
 import 'character_attribute.dart';
 import 'character_profile.dart';
+import 'cosmetic_item.dart';
 import 'equipment_slot.dart';
+import 'grand_quest.dart';
 import 'system_settings.dart';
 
-/// Complete persisted state envelope with versioning and cloud-sync metadata.
+/// Complete persisted state envelope with schema versioning and cloud-sync metadata.
+///
+/// Backward compatible with Schema v1 snapshots: missing Phase 2 collections
+/// automatically merge defaults without losing any existing XP or records.
 class AppSnapshot {
   const AppSnapshot({
     required this.schemaVersion,
@@ -16,12 +21,15 @@ class AppSnapshot {
     required this.attributes,
     required this.activities,
     required this.completions,
+    required this.grandQuests,
     required this.achievements,
     required this.equipmentSlots,
+    required this.cosmetics,
+    required this.discoveredRegionIds,
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -30,8 +38,11 @@ class AppSnapshot {
   final List<CharacterAttribute> attributes;
   final List<Activity> activities;
   final List<ActivityCompletion> completions;
+  final List<GrandQuest> grandQuests;
   final List<Achievement> achievements;
   final List<EquipmentSlot> equipmentSlots;
+  final List<CosmeticItem> cosmetics;
+  final List<String> discoveredRegionIds;
   final SystemSettings settings;
 
   factory AppSnapshot.initial({DateTime? now}) {
@@ -44,8 +55,11 @@ class AppSnapshot {
       attributes: CharacterAttribute.defaults(now: timestamp),
       activities: const [],
       completions: const [],
+      grandQuests: const [],
       achievements: Achievement.defaults(),
       equipmentSlots: EquipmentSlot.defaults(),
+      cosmetics: CosmeticItem.catalog(initialUnlockTime: timestamp),
+      discoveredRegionIds: const ['region_sanctuary'],
       settings: const SystemSettings(),
     );
   }
@@ -57,20 +71,26 @@ class AppSnapshot {
     List<CharacterAttribute>? attributes,
     List<Activity>? activities,
     List<ActivityCompletion>? completions,
+    List<GrandQuest>? grandQuests,
     List<Achievement>? achievements,
     List<EquipmentSlot>? equipmentSlots,
+    List<CosmeticItem>? cosmetics,
+    List<String>? discoveredRegionIds,
     SystemSettings? settings,
   }) {
     return AppSnapshot(
-      schemaVersion: schemaVersion,
+      schemaVersion: currentSchemaVersion,
       lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       character: character ?? this.character,
       attributes: attributes ?? this.attributes,
       activities: activities ?? this.activities,
       completions: completions ?? this.completions,
+      grandQuests: grandQuests ?? this.grandQuests,
       achievements: achievements ?? this.achievements,
       equipmentSlots: equipmentSlots ?? this.equipmentSlots,
+      cosmetics: cosmetics ?? this.cosmetics,
+      discoveredRegionIds: discoveredRegionIds ?? this.discoveredRegionIds,
       settings: settings ?? this.settings,
     );
   }
@@ -84,14 +104,18 @@ class AppSnapshot {
       'attributes': attributes.map((e) => e.toJson()).toList(),
       'activities': activities.map((e) => e.toJson()).toList(),
       'completions': completions.map((e) => e.toJson()).toList(),
+      'grandQuests': grandQuests.map((e) => e.toJson()).toList(),
       'achievements': achievements.map((e) => e.toJson()).toList(),
       'equipmentSlots': equipmentSlots.map((e) => e.toJson()).toList(),
+      'cosmetics': cosmetics.map((e) => e.toJson()).toList(),
+      'discoveredRegionIds': discoveredRegionIds,
       'settings': settings.toJson(),
     };
   }
 
   factory AppSnapshot.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
+
     final rawAttributes = (json['attributes'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
             .map(CharacterAttribute.fromJson)
@@ -110,11 +134,19 @@ class AppSnapshot {
             .toList() ??
         <ActivityCompletion>[];
 
-    final rawAchievements = (json['achievements'] as List<dynamic>?)
+    final rawGrandQuests = (json['grandQuests'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(GrandQuest.fromJson)
+            .toList() ??
+        <GrandQuest>[];
+
+    // Merge saved achievements with any newly introduced achievements
+    final savedAchievements = (json['achievements'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
             .map(Achievement.fromJson)
             .toList() ??
-        Achievement.defaults();
+        <Achievement>[];
+    final mergedAchievements = _mergeAchievements(savedAchievements);
 
     final rawEquipment = (json['equipmentSlots'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
@@ -122,8 +154,32 @@ class AppSnapshot {
             .toList() ??
         EquipmentSlot.defaults();
 
+    // Normalize starter aura label from v1 ("Azure Spark (Default)" -> "Azure Spark")
+    final normalizedEquipment = rawEquipment.map((slot) {
+      if (slot.type == EquipmentSlotType.aura &&
+          slot.equippedItemName == 'Azure Spark (Default)') {
+        return slot.copyWith(equippedItemName: 'Azure Spark');
+      }
+      return slot;
+    }).toList();
+
+    // Merge saved cosmetics with catalog
+    final savedCosmetics = (json['cosmetics'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(CosmeticItem.fromJson)
+            .toList() ??
+        <CosmeticItem>[];
+    final mergedCosmetics = _mergeCosmetics(savedCosmetics, now);
+
+    final rawRegions = (json['discoveredRegionIds'] as List<dynamic>?)
+            ?.whereType<String>()
+            .toList() ??
+        const <String>['region_sanctuary'];
+    final discoveredRegions =
+        rawRegions.isEmpty ? const ['region_sanctuary'] : rawRegions;
+
     return AppSnapshot(
-      schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? currentSchemaVersion,
+      schemaVersion: currentSchemaVersion,
       lastModifiedAt:
           DateTime.tryParse(json['lastModifiedAt'] as String? ?? '') ?? now,
       lastSyncedAt: json['lastSyncedAt'] != null
@@ -137,13 +193,37 @@ class AppSnapshot {
           : rawAttributes,
       activities: rawActivities,
       completions: rawCompletions,
-      achievements: rawAchievements.isEmpty
-          ? Achievement.defaults()
-          : rawAchievements,
-      equipmentSlots: rawEquipment.isEmpty
+      grandQuests: rawGrandQuests,
+      achievements: mergedAchievements,
+      equipmentSlots: normalizedEquipment.isEmpty
           ? EquipmentSlot.defaults()
-          : rawEquipment,
-      settings: SystemSettings.fromJson(json['settings'] as Map<String, dynamic>?),
+          : normalizedEquipment,
+      cosmetics: mergedCosmetics,
+      discoveredRegionIds: discoveredRegions,
+      settings:
+          SystemSettings.fromJson(json['settings'] as Map<String, dynamic>?),
     );
+  }
+
+  static List<Achievement> _mergeAchievements(List<Achievement> saved) {
+    final savedMap = {for (final a in saved) a.id: a};
+    return Achievement.defaults().map((def) {
+      final existing = savedMap[def.id];
+      return existing != null ? def.copyWith(unlockedAt: existing.unlockedAt) : def;
+    }).toList();
+  }
+
+  static List<CosmeticItem> _mergeCosmetics(
+    List<CosmeticItem> saved,
+    DateTime now,
+  ) {
+    final savedMap = {for (final c in saved) c.id: c};
+    return CosmeticItem.catalog(initialUnlockTime: now).map((def) {
+      final existing = savedMap[def.id];
+      if (existing != null && existing.unlockedAt != null) {
+        return def.copyWith(unlockedAt: existing.unlockedAt);
+      }
+      return def;
+    }).toList();
   }
 }

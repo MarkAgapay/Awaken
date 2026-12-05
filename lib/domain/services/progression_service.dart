@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../data/models/achievement.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
+import '../../data/models/cosmetic_item.dart';
 
 enum LevelUpTargetType {
   attribute,
@@ -74,7 +75,7 @@ class _LevelCalculation {
 /// Centralized progression engine.
 ///
 /// Handles all XP thresholds, overflow/carryover, multi-level jumps,
-/// independent character/attribute progression, and milestone evaluation.
+/// independent character/attribute progression, achievements, and cosmetic unlocks.
 /// Earned XP and levels can never decrease.
 class ProgressionService {
   const ProgressionService();
@@ -198,14 +199,16 @@ class ProgressionService {
     );
   }
 
-  /// Evaluates real progression state against cosmetic achievements and returns
-  /// both the updated list and any newly unlocked achievements.
+  /// Evaluates real progression state against cosmetic achievements.
   ({List<Achievement> achievements, List<Achievement> newlyUnlocked})
       evaluateAchievements({
     required List<Achievement> currentAchievements,
     required CharacterProfile character,
     required List<CharacterAttribute> attributes,
     required int totalCompletions,
+    required int completedMilestonesCount,
+    required int completedQuestsCount,
+    required int discoveredRegionsCount,
     DateTime? timestamp,
   }) {
     final now = timestamp ?? DateTime.now();
@@ -229,6 +232,9 @@ class ProgressionService {
         'ach_char_lv2' => character.level >= 2,
         'ach_five_completions' => totalCompletions >= 5,
         'ach_char_lv5' => character.level >= 5,
+        'ach_first_milestone' => completedMilestonesCount >= 1,
+        'ach_first_quest' => completedQuestsCount >= 1,
+        'ach_realm_explorer' => discoveredRegionsCount >= 2,
         _ => false,
       };
 
@@ -242,6 +248,55 @@ class ProgressionService {
     }
 
     return (achievements: updated, newlyUnlocked: newlyUnlocked);
+  }
+
+  /// Evaluates real progression state against purely cosmetic equipment & auras.
+  ({List<CosmeticItem> cosmetics, List<CosmeticItem> newlyUnlocked})
+      evaluateCosmetics({
+    required List<CosmeticItem> currentCosmetics,
+    required CharacterProfile character,
+    required List<CharacterAttribute> attributes,
+    required int totalCompletions,
+    required int completedQuestsCount,
+    required int discoveredRegionsCount,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    final newlyUnlocked = <CosmeticItem>[];
+    final updated = <CosmeticItem>[];
+
+    final maxAttributeLevel = attributes.fold<int>(
+      1,
+      (maxLv, attr) => attr.level > maxLv ? attr.level : maxLv,
+    );
+
+    for (final item in currentCosmetics) {
+      if (item.isUnlocked) {
+        updated.add(item);
+        continue;
+      }
+
+      final shouldUnlock = switch (item.id) {
+        'cos_weapon_initiate_blade' => totalCompletions >= 1,
+        'cos_aura_crimson' => maxAttributeLevel >= 2,
+        'cos_armor_obsidian_coat' => character.level >= 2,
+        'cos_cloak_rift_mantle' => totalCompletions >= 5,
+        'cos_aura_violet' => character.level >= 5,
+        'cos_weapon_sovereign_lance' => completedQuestsCount >= 1,
+        'cos_cloak_horizon_shroud' => discoveredRegionsCount >= 2,
+        _ => false,
+      };
+
+      if (shouldUnlock) {
+        final unlocked = item.copyWith(unlockedAt: now);
+        updated.add(unlocked);
+        newlyUnlocked.add(unlocked);
+      } else {
+        updated.add(item);
+      }
+    }
+
+    return (cosmetics: updated, newlyUnlocked: newlyUnlocked);
   }
 
   _LevelCalculation _accumulateXp({

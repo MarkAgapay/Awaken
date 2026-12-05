@@ -3,18 +3,23 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/attribute_badge.dart';
+import '../../../core/widgets/glow_progress_bar.dart';
 import '../../../data/models/activity.dart';
 import '../../../data/models/character_attribute.dart';
 
-/// Clean, scannable productivity card for a Habit or Task with a clear
-/// completion control, attribute pill, XP reward indicator, and quick actions.
+/// Clean, scannable productivity card supporting Tasks and flexible Habits
+/// (once-daily, multi-completion with optional target, and quantity-based).
 class ActivityCard extends StatefulWidget {
   const ActivityCard({
     super.key,
     required this.activity,
     required this.attribute,
     required this.completionsToday,
+    required this.quantityToday,
+    required this.streakDays,
+    required this.isDoneTodayOnce,
     required this.onComplete,
+    required this.onLogQuantity,
     required this.onEdit,
     required this.onDelete,
   });
@@ -22,7 +27,11 @@ class ActivityCard extends StatefulWidget {
   final Activity activity;
   final CharacterAttribute attribute;
   final int completionsToday;
+  final int quantityToday;
+  final int streakDays;
+  final bool isDoneTodayOnce;
   final Future<void> Function() onComplete;
+  final VoidCallback onLogQuantity;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -33,8 +42,16 @@ class ActivityCard extends StatefulWidget {
 class _ActivityCardState extends State<ActivityCard> {
   bool _justCompleted = false;
 
-  Future<void> _handleComplete() async {
-    if (widget.activity.isCompleted) return;
+  Future<void> _handleActionTap() async {
+    final activity = widget.activity;
+    if (activity.isCompleted || widget.isDoneTodayOnce) return;
+
+    if (activity.isHabit &&
+        activity.trackingRule.mode == TrackingMode.quantityBased) {
+      widget.onLogQuantity();
+      return;
+    }
+
     setState(() => _justCompleted = true);
     await widget.onComplete();
     if (!mounted) return;
@@ -50,6 +67,27 @@ class _ActivityCardState extends State<ActivityCard> {
     final attr = widget.attribute;
     final accent = attr.color;
     final isCompletedTask = activity.isCompleted;
+    final rule = activity.trackingRule;
+    final isQuantity =
+        activity.isHabit && rule.mode == TrackingMode.quantityBased;
+    final isMultiWithTarget = activity.isHabit &&
+        rule.mode == TrackingMode.dailyMultiple &&
+        (rule.targetCount ?? 0) > 0;
+
+    final int target = rule.targetCount ?? 1;
+    final String unit = (rule.unitLabel?.trim().isNotEmpty == true)
+        ? rule.unitLabel!.trim()
+        : 'units';
+
+    double? dailyProgress;
+    String? progressCaption;
+    if (isQuantity) {
+      dailyProgress = (widget.quantityToday / target).clamp(0.0, 1.0);
+      progressCaption = '${widget.quantityToday} / $target $unit today';
+    } else if (isMultiWithTarget) {
+      dailyProgress = (widget.completionsToday / target).clamp(0.0, 1.0);
+      progressCaption = '${widget.completionsToday} / $target today';
+    }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
@@ -71,7 +109,6 @@ class _ActivityCardState extends State<ActivityCard> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Subtle vertical attribute bar
             Container(
               width: 4,
               decoration: BoxDecoration(
@@ -83,15 +120,12 @@ class _ActivityCardState extends State<ActivityCard> {
                 ),
               ),
             ),
-
-            // Main content
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Title row + menu
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -99,12 +133,19 @@ class _ActivityCardState extends State<ActivityCard> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 7,
+                                runSpacing: 4,
                                 children: [
-                                  _TypeTag(type: activity.type),
+                                  _TypeTag(
+                                    type: activity.type,
+                                    rule: rule,
+                                  ),
                                   if (activity.isHabit &&
-                                      widget.completionsToday > 0) ...[
-                                    const SizedBox(width: 6),
+                                      !isQuantity &&
+                                      !isMultiWithTarget &&
+                                      widget.completionsToday > 0)
                                     Text(
                                       '· ${widget.completionsToday}× today',
                                       style: AppTypography.caption.copyWith(
@@ -112,7 +153,37 @@ class _ActivityCardState extends State<ActivityCard> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                  ],
+                                  if (activity.isHabit && widget.streakDays >= 2)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.warning
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.local_fire_department_rounded,
+                                            size: 11,
+                                            color: AppColors.warning,
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            '${widget.streakDays}d',
+                                            style: AppTypography.caption.copyWith(
+                                              fontSize: 10,
+                                              color: AppColors.warning,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 5),
@@ -188,9 +259,42 @@ class _ActivityCardState extends State<ActivityCard> {
                       ],
                     ),
 
+                    // Optional daily progress bar for quantity or target-count habits
+                    if (dailyProgress != null && progressCaption != null) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            progressCaption,
+                            style: AppTypography.caption.copyWith(
+                              color: dailyProgress >= 1.0
+                                  ? AppColors.success
+                                  : AppColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            '${(dailyProgress * 100).round()}%',
+                            style: AppTypography.caption.copyWith(
+                              color: accent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      GlowProgressBar(
+                        progress: dailyProgress,
+                        color: dailyProgress >= 1.0 ? AppColors.success : accent,
+                        height: 5,
+                        showGlow: false,
+                      ),
+                    ],
+
                     const SizedBox(height: 11),
 
-                    // Footer metadata + Complete button
+                    // Footer metadata + Action button
                     Row(
                       children: [
                         AttributeBadge(
@@ -209,7 +313,8 @@ class _ActivityCardState extends State<ActivityCard> {
                             color: AppColors.electricBlue.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                              color: AppColors.electricBlue.withValues(alpha: 0.35),
+                              color:
+                                  AppColors.electricBlue.withValues(alpha: 0.35),
                               width: 0.9,
                             ),
                           ),
@@ -222,41 +327,27 @@ class _ActivityCardState extends State<ActivityCard> {
                           ),
                         ),
                         const Spacer(),
-                        if (!isCompletedTask)
+                        if (isCompletedTask)
+                          const _DoneBadge(label: 'Cleared')
+                        else if (widget.isDoneTodayOnce)
+                          const _DoneBadge(label: 'Done Today')
+                        else
                           _CompleteButton(
                             accentColor: accent,
-                            isHabit: activity.isHabit,
+                            label: _justCompleted
+                                ? 'XP+'
+                                : (isQuantity
+                                    ? 'Add'
+                                    : (activity.isHabit ? 'Log' : 'Complete')),
+                            icon: _justCompleted
+                                ? Icons.auto_awesome_rounded
+                                : (isQuantity
+                                    ? Icons.add_rounded
+                                    : (activity.isHabit
+                                        ? Icons.add_task_rounded
+                                        : Icons.check_rounded)),
                             flashing: _justCompleted,
-                            onTap: _handleComplete,
-                          )
-                        else
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 15,
-                                  color: AppColors.success,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  'Cleared',
-                                  style: AppTypography.caption.copyWith(
-                                    color: AppColors.success,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
+                            onTap: _handleActionTap,
                           ),
                       ],
                     ),
@@ -271,14 +362,58 @@ class _ActivityCardState extends State<ActivityCard> {
   }
 }
 
+class _DoneBadge extends StatelessWidget {
+  const _DoneBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.success.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.check_circle_rounded,
+            size: 15,
+            color: AppColors.success,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: AppTypography.caption.copyWith(
+              color: AppColors.success,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TypeTag extends StatelessWidget {
-  const _TypeTag({required this.type});
+  const _TypeTag({required this.type, required this.rule});
 
   final ActivityType type;
+  final TrackingRule rule;
 
   @override
   Widget build(BuildContext context) {
     final isHabit = type == ActivityType.habit;
+    final label = !isHabit
+        ? 'TASK'
+        : switch (rule.mode) {
+            TrackingMode.dailyOnce => 'DAILY HABIT',
+            TrackingMode.quantityBased => 'QUANTITY HABIT',
+            _ => 'HABIT',
+          };
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -289,7 +424,7 @@ class _TypeTag extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Text(
-          isHabit ? 'HABIT' : 'TASK',
+          label,
           style: AppTypography.caption.copyWith(
             fontSize: 10,
             fontWeight: FontWeight.w700,
@@ -305,22 +440,22 @@ class _TypeTag extends StatelessWidget {
 class _CompleteButton extends StatelessWidget {
   const _CompleteButton({
     required this.accentColor,
-    required this.isHabit,
+    required this.label,
+    required this.icon,
     required this.flashing,
     required this.onTap,
   });
 
   final Color accentColor;
-  final bool isHabit;
+  final String label;
+  final IconData icon;
   final bool flashing;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: flashing
-          ? accentColor
-          : accentColor.withValues(alpha: 0.18),
+      color: flashing ? accentColor : accentColor.withValues(alpha: 0.18),
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,
@@ -338,17 +473,13 @@ class _CompleteButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                flashing
-                    ? Icons.auto_awesome_rounded
-                    : (isHabit ? Icons.add_task_rounded : Icons.check_rounded),
+                icon,
                 size: 16,
                 color: flashing ? AppColors.abyss : AppColors.textPrimary,
               ),
               const SizedBox(width: 5),
               Text(
-                flashing
-                    ? 'XP+'
-                    : (isHabit ? 'Log' : 'Complete'),
+                label,
                 style: AppTypography.caption.copyWith(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
