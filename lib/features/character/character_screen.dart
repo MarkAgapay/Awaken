@@ -235,22 +235,28 @@ class CharacterScreen extends StatelessWidget {
   void _showEquipmentSelector(BuildContext context, EquipmentSlot slot) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(
-          child: Builder(
-            builder: (innerContext) {
-              final controller = AppScope.of(innerContext);
-              final liveSlot = controller.equipmentSlots.firstWhere(
-                (s) => s.id == slot.id,
-                orElse: () => slot,
-              );
-              final slotCosmetics = controller.cosmetics
-                  .where((c) => c.slotType == slot.type)
-                  .toList();
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
+            ),
+            child: Builder(
+              builder: (innerContext) {
+                final controller = AppScope.of(innerContext);
+                final liveSlot = controller.equipmentSlots.firstWhere(
+                  (s) => s.id == slot.id,
+                  orElse: () => slot,
+                );
+                final slotCosmetics = controller.cosmetics
+                    .where((c) => c.slotType == slot.type)
+                    .toList();
 
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-                child: Column(
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -381,7 +387,8 @@ class CharacterScreen extends StatelessWidget {
                   ],
                 ),
               );
-            },
+              },
+            ),
           ),
         );
       },
@@ -391,15 +398,21 @@ class CharacterScreen extends StatelessWidget {
   void _showSettingsSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(
-          child: Builder(
-            builder: (innerContext) {
-              final controller = AppScope.of(innerContext);
-              final settings = controller.settings;
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                child: Column(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
+            ),
+            child: Builder(
+              builder: (innerContext) {
+                final controller = AppScope.of(innerContext);
+                final settings = controller.settings;
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -507,7 +520,8 @@ class CharacterScreen extends StatelessWidget {
                   ],
                 ),
               );
-            },
+              },
+            ),
           ),
         );
       },
