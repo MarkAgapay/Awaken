@@ -37,7 +37,7 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 6;
+  static const int currentSchemaVersion = 7;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;

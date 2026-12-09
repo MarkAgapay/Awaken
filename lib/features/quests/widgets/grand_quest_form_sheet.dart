@@ -46,7 +46,9 @@ class _MilestoneFieldDraft {
   }
 }
 
-/// Modal bottom sheet to create or edit a long-term [GrandQuest] and its milestones.
+/// Modal bottom sheet to create or edit a long-term [GrandQuest] using
+/// progressive disclosure: essential title, attribute, and milestones upfront,
+/// with description, bonus XP, and custom per-milestone XP behind Advanced Settings.
 class GrandQuestFormSheet extends StatefulWidget {
   const GrandQuestFormSheet({
     super.key,
@@ -69,6 +71,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
   late final List<_MilestoneFieldDraft> _milestoneDrafts;
 
   String? _selectedAttributeId;
+  bool _showAdvanced = false;
   bool _initialized = false;
 
   bool get _isEditing => widget.existingQuest != null;
@@ -100,6 +103,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
             ),
           )
           .toList();
+      _showAdvanced = existing.description.isNotEmpty;
     } else if (preset != null) {
       _milestoneDrafts = preset.milestones
           .map(
@@ -179,7 +183,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
 
     final controller = AppScope.read(context);
     final attributeId = _selectedAttributeId ?? controller.attributes.first.id;
-    final bonusXp = int.tryParse(_bonusXpController.text.trim()) ?? 100;
+    final bonusXp = int.tryParse(_bonusXpController.text.trim()) ?? 120;
 
     if (_isEditing) {
       final existing = widget.existingQuest!;
@@ -235,7 +239,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.88,
+            maxHeight: MediaQuery.of(context).size.height * 0.9,
           ),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
@@ -267,6 +271,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                   ),
                   const SizedBox(height: 16),
 
+                  // Essential 1: Title
                   TextFormField(
                     controller: _titleController,
                     textCapitalization: TextCapitalization.sentences,
@@ -281,19 +286,9 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 12),
-
-                  TextFormField(
-                    controller: _descController,
-                    textCapitalization: TextCapitalization.sentences,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Description (optional)',
-                      hintText: 'What does achieving this campaign mean?',
-                    ),
-                  ),
                   const SizedBox(height: 16),
 
+                  // Essential 2: Primary Attribute
                   Text(
                     'PRIMARY ATTRIBUTE',
                     style: AppTypography.caption.copyWith(
@@ -332,23 +327,13 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
-                  TextFormField(
-                    controller: _bonusXpController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: 'Quest Completion Bonus XP',
-                      suffixText: 'XP',
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-
+                  // Essential 3: Milestones (map waypoints)
                   Row(
                     children: [
                       Text(
-                        'MILESTONES',
+                        'QUEST WAYPOINTS (MILESTONES)',
                         style: AppTypography.caption.copyWith(
                           letterSpacing: 1.2,
                           color: AppColors.textSecondary,
@@ -359,7 +344,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                       TextButton.icon(
                         onPressed: _addMilestone,
                         icon: const Icon(Icons.add_rounded, size: 17),
-                        label: const Text('Add Milestone'),
+                        label: const Text('Add'),
                       ),
                     ],
                   ),
@@ -377,7 +362,7 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                             textCapitalization: TextCapitalization.sentences,
                             decoration: InputDecoration(
                               labelText: 'Milestone ${i + 1}',
-                              hintText: 'Concrete step',
+                              hintText: 'Concrete waypoint step',
                             ),
                             validator: (v) {
                               if (i == 0 && (v == null || v.trim().isEmpty)) {
@@ -387,21 +372,23 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: TextFormField(
-                            controller: _milestoneDrafts[i].xpController,
-                            enabled: !_milestoneDrafts[i].isCompleted,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: 'XP',
+                        if (_showAdvanced) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: TextFormField(
+                              controller: _milestoneDrafts[i].xpController,
+                              enabled: !_milestoneDrafts[i].isCompleted,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'XP',
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                         if (_milestoneDrafts.length > 1 &&
                             !_milestoneDrafts[i].isCompleted)
                           IconButton(
@@ -417,7 +404,108 @@ class _GrandQuestFormSheetState extends State<GrandQuestFormSheet> {
                     const SizedBox(height: 10),
                   ],
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 6),
+
+                  // Progressive Disclosure: Advanced Quest Settings Accordion
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceClean,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: _showAdvanced
+                            ? AppColors.cyan.withValues(alpha: 0.45)
+                            : AppColors.borderSubtle,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        InkWell(
+                          onTap: () =>
+                              setState(() => _showAdvanced = !_showAdvanced),
+                          borderRadius: BorderRadius.circular(13),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.tune_rounded,
+                                  size: 18,
+                                  color: _showAdvanced
+                                      ? AppColors.cyan
+                                      : AppColors.textSecondary,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Advanced Quest Settings',
+                                        style: AppTypography.titleSmall,
+                                      ),
+                                      Text(
+                                        'Bonus +${_bonusXpController.text.trim().isEmpty ? '120' : _bonusXpController.text.trim()} XP · Custom waypoint XP & notes',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  _showAdvanced
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (_showAdvanced)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+                            child: Column(
+                              children: [
+                                const Divider(height: 16),
+                                TextFormField(
+                                  controller: _descController,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  maxLines: 2,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Description (optional)',
+                                    hintText:
+                                        'What does achieving this campaign mean?',
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  controller: _bonusXpController,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                  ],
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Summit Completion Bonus XP',
+                                    suffixText: 'XP',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
 
                   SizedBox(
                     width: double.infinity,

@@ -1581,6 +1581,7 @@ class AppController extends ChangeNotifier {
     final badgeEval = _progressionService.evaluateHonorBadges(
       currentBadges: input.honorBadges,
       trials: input.realmTrials,
+      attributes: input.attributes,
       completedQuestsCount: completedQuests,
       bestHabitStreak: bestStreak,
       timestamp: now,

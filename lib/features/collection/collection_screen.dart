@@ -9,8 +9,8 @@ import '../../../data/models/cosmetic_item.dart';
 import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
 
-/// Collection screen housing real progression-driven Achievements,
-/// equippable Cosmetic Titles, and equippable Cosmetic Equipment & Auras.
+/// Collection screen housing multi-tier & attribute-build Achievements,
+/// equippable Cosmetic Titles, Cosmetic Equipment & Auras, and Honor Badges.
 class CollectionScreen extends StatefulWidget {
   const CollectionScreen({super.key});
 
@@ -21,12 +21,29 @@ class CollectionScreen extends StatefulWidget {
 class _CollectionScreenState extends State<CollectionScreen> {
   int _selectedTab = 0;
 
+  /// `null` = All, `'general'` = General, or an attribute key (`'strength'`, etc.).
+  String? _categoryFilter;
+
+  bool _matchesCategory(String category) {
+    if (_categoryFilter == null) return true;
+    return category == _categoryFilter;
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    final attributes = controller.attributes;
     final achievements = controller.achievements;
     final cosmetics = controller.cosmetics;
     final badges = controller.honorBadges;
+
+    final filteredAchievements =
+        achievements.where((a) => _matchesCategory(a.category)).toList();
+    final filteredCosmetics =
+        cosmetics.where((c) => _matchesCategory(c.category)).toList();
+    final filteredBadges =
+        badges.where((b) => _matchesCategory(b.category)).toList();
+
     final unlockedAch = achievements.where((a) => a.isUnlocked).length;
     final unlockedCos = cosmetics.where((c) => c.isUnlocked).length;
     final unlockedBadges = badges.where((b) => b.isUnlocked).length;
@@ -47,7 +64,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -126,12 +143,53 @@ class _CollectionScreenState extends State<CollectionScreen> {
               ),
             ),
 
+            // Build / Attribute path filter pills
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  _PathFilterPill(
+                    label: 'All Paths',
+                    color: AppColors.cyan,
+                    selected: _categoryFilter == null,
+                    onTap: () => setState(() => _categoryFilter = null),
+                  ),
+                  const SizedBox(width: 8),
+                  _PathFilterPill(
+                    label: 'General',
+                    color: AppColors.iceBlue,
+                    selected: _categoryFilter == 'general',
+                    onTap: () => setState(
+                      () => _categoryFilter =
+                          _categoryFilter == 'general' ? null : 'general',
+                    ),
+                  ),
+                  for (final attr in attributes) ...[
+                    const SizedBox(width: 8),
+                    _PathFilterPill(
+                      label: attr.name,
+                      color: attr.color,
+                      selected: _categoryFilter == attr.key,
+                      onTap: () => setState(
+                        () => _categoryFilter =
+                            _categoryFilter == attr.key ? null : attr.key,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
             Expanded(
               child: switch (_selectedTab) {
-                0 => _buildAchievementsList(achievements),
+                0 => _buildAchievementsList(context, filteredAchievements),
                 1 => _buildTitlesList(context),
-                2 => _buildCosmeticsCatalog(context, cosmetics),
-                _ => _buildBadgesGrid(badges),
+                2 => _buildCosmeticsCatalog(context, filteredCosmetics),
+                _ => _buildBadgesGrid(filteredBadges),
               },
             ),
           ],
@@ -140,7 +198,12 @@ class _CollectionScreenState extends State<CollectionScreen> {
     );
   }
 
-  Widget _buildAchievementsList(List<Achievement> achievements) {
+  Widget _buildAchievementsList(
+    BuildContext context,
+    List<Achievement> achievements,
+  ) {
+    final controller = AppScope.of(context);
+
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       itemCount: achievements.length,
@@ -148,7 +211,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
       itemBuilder: (context, index) {
         final item = achievements[index];
         final unlocked = item.isUnlocked;
-        final accent = unlocked ? AppColors.warning : AppColors.textMuted;
+        final isBuildSpecific = item.category != 'general';
+        final pathColor = isBuildSpecific
+            ? controller.attributeByKey(item.category).color
+            : AppColors.warning;
+        final accent = unlocked ? pathColor : AppColors.textMuted;
 
         return Container(
           padding: const EdgeInsets.all(14),
@@ -157,7 +224,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: unlocked
-                  ? AppColors.warning.withValues(alpha: 0.55)
+                  ? pathColor.withValues(alpha: 0.55)
                   : AppColors.borderSubtle,
             ),
           ),
@@ -204,9 +271,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                             fontSize: 9.5,
                             letterSpacing: 1.0,
                             fontWeight: FontWeight.w700,
-                            color: unlocked
-                                ? AppColors.warning
-                                : AppColors.textMuted,
+                            color: unlocked ? pathColor : AppColors.textMuted,
                           ),
                         ),
                       ],
@@ -216,11 +281,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     if (item.rewardTitle.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Cosmetic Title: "${item.rewardTitle}"',
+                        'Title: "${item.rewardTitle}"',
                         style: AppTypography.caption.copyWith(
-                          color: unlocked
-                              ? AppColors.cyan
-                              : AppColors.textMuted,
+                          color: unlocked ? AppColors.cyan : AppColors.textMuted,
                         ),
                       ),
                     ],
@@ -239,15 +302,22 @@ class _CollectionScreenState extends State<CollectionScreen> {
     final activeTitle = controller.character.activeTitle;
     final unlocked = controller.unlockedTitles;
 
-    final allTitles = <({String title, bool isUnlocked, String source})>[
-      (title: 'The Awakened', isUnlocked: true, source: 'Default Designation'),
+    final allTitles =
+        <({String title, bool isUnlocked, String source, String category})>[
+      (
+        title: 'The Awakened',
+        isUnlocked: true,
+        source: 'Default Designation',
+        category: 'general',
+      ),
       for (final ach in controller.achievements)
         (
           title: ach.rewardTitle,
           isUnlocked: unlocked.contains(ach.rewardTitle),
           source: 'Achievement: ${ach.title}',
+          category: ach.category,
         ),
-    ];
+    ].where((entry) => _matchesCategory(entry.category)).toList();
 
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
@@ -356,7 +426,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
           showCornerAccents: false,
           padding: const EdgeInsets.all(14),
           child: Text(
-            'Cosmetic relics alter your Character Status Window and equipment showcase only—never XP rates or progression balance.',
+            'Cosmetic relics dynamically transform your layered Character Avatar on the Character screen — never XP rates or gameplay balance.',
             style: AppTypography.bodySmall,
           ),
         ),
@@ -555,13 +625,55 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.caption.copyWith(
                   fontSize: 10.5,
-                  color: unlocked ? AppColors.textSecondary : AppColors.textMuted,
+                  color:
+                      unlocked ? AppColors.textSecondary : AppColors.textMuted,
                 ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _PathFilterPill extends StatelessWidget {
+  const _PathFilterPill({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? color.withValues(alpha: 0.8)
+                : AppColors.borderSubtle,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTypography.caption.copyWith(
+            color: selected ? color : AppColors.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
     );
   }
 }

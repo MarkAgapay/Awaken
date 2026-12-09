@@ -9,12 +9,12 @@ import '../../state/app_scope.dart';
 import '../character/character_screen.dart';
 import '../collection/collection_screen.dart';
 import '../onboarding/awakening_onboarding_screen.dart';
-import '../quests/quests_screen.dart';
 import '../tasks/tasks_screen.dart';
 import '../world/world_screen.dart';
 
-/// Root five-destination navigation shell hosting all primary screens,
-/// System notification banners, and cinematic Level-Up overlays.
+/// Root four-destination navigation shell hosting Character, unified World
+/// (Grand Quest Map + Daily Directives + Realm Trials), Tasks, and Collection,
+/// plus global System banners, floating XP bursts, and Level-Up overlays.
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({super.key});
 
@@ -29,7 +29,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     CharacterScreen(),
     WorldScreen(),
     TasksScreen(),
-    QuestsScreen(),
     CollectionScreen(),
   ];
 
@@ -48,11 +47,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
       label: 'Tasks',
       icon: Icons.task_alt_outlined,
       activeIcon: Icons.task_alt_rounded,
-    ),
-    _NavItem(
-      label: 'Quests',
-      icon: Icons.flag_outlined,
-      activeIcon: Icons.flag_rounded,
     ),
     _NavItem(
       label: 'Collection',

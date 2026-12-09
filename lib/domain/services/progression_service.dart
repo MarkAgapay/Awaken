@@ -223,6 +223,8 @@ class ProgressionService {
       1,
       (maxLv, attr) => attr.level > maxLv ? attr.level : maxLv,
     );
+    final levelByKey = {for (final a in attributes) a.key: a.level};
+    int attrLv(String key) => levelByKey[key] ?? 1;
 
     for (final achievement in currentAchievements) {
       if (achievement.isUnlocked) {
@@ -231,16 +233,48 @@ class ProgressionService {
       }
 
       final shouldUnlock = switch (achievement.id) {
+        // Multi-tier completion milestones
         'ach_first_completion' => totalCompletions >= 1,
+        'ach_five_completions' => totalCompletions >= 5,
+        'ach_25_completions' => totalCompletions >= 25,
+        'ach_100_completions' => totalCompletions >= 100,
+        'ach_250_completions' => totalCompletions >= 250,
+        // Multi-tier character level milestones
         'ach_attribute_lv2' => maxAttributeLevel >= 2,
         'ach_char_lv2' => character.level >= 2,
-        'ach_five_completions' => totalCompletions >= 5,
         'ach_char_lv5' => character.level >= 5,
+        'ach_char_lv12' => character.level >= 12,
+        'ach_char_lv22' => character.level >= 22,
+        'ach_char_lv35' => character.level >= 35,
+        'ach_char_lv50' => character.level >= 50,
+        // Quests, World, Directives & Focus multi-tier
         'ach_first_milestone' => completedMilestonesCount >= 1,
         'ach_first_quest' => completedQuestsCount >= 1,
+        'ach_three_quests' => completedQuestsCount >= 3,
+        'ach_ten_quests' => completedQuestsCount >= 10,
         'ach_realm_explorer' => discoveredRegionsCount >= 2,
         'ach_daily_clear' => dailyDirectivesCleared >= 1,
+        'ach_daily_7' => dailyDirectivesCleared >= 7,
+        'ach_daily_30' => dailyDirectivesCleared >= 30,
         'ach_focus_initiate' => totalFocusMinutes >= 1,
+        'ach_focus_120' => totalFocusMinutes >= 120,
+        'ach_focus_600' => totalFocusMinutes >= 600,
+        // Attribute-specific build trees
+        'ach_str_lv3' => attrLv('strength') >= 3,
+        'ach_str_lv7' => attrLv('strength') >= 7,
+        'ach_str_lv15' => attrLv('strength') >= 15,
+        'ach_int_lv3' => attrLv('intelligence') >= 3,
+        'ach_int_lv7' => attrLv('intelligence') >= 7,
+        'ach_int_lv15' => attrLv('intelligence') >= 15,
+        'ach_disc_lv3' => attrLv('discipline') >= 3,
+        'ach_disc_lv7' => attrLv('discipline') >= 7,
+        'ach_disc_lv15' => attrLv('discipline') >= 15,
+        'ach_soul_lv3' => attrLv('soul') >= 3,
+        'ach_soul_lv7' => attrLv('soul') >= 7,
+        'ach_soul_lv15' => attrLv('soul') >= 15,
+        'ach_ach_lv3' => attrLv('achievement') >= 3,
+        'ach_ach_lv7' => attrLv('achievement') >= 7,
+        'ach_ach_lv15' => attrLv('achievement') >= 15,
         _ => false,
       };
 
@@ -276,6 +310,8 @@ class ProgressionService {
       1,
       (maxLv, attr) => attr.level > maxLv ? attr.level : maxLv,
     );
+    final levelByKey = {for (final a in attributes) a.key: a.level};
+    int attrLv(String key) => levelByKey[key] ?? 1;
 
     for (final item in currentCosmetics) {
       if (item.isUnlocked) {
@@ -292,6 +328,18 @@ class ProgressionService {
         'cos_weapon_sovereign_lance' => completedQuestsCount >= 1,
         'cos_cloak_horizon_shroud' => discoveredRegionsCount >= 2,
         'cos_aura_sovereign_gold' => dailyDirectivesCleared >= 1,
+        'cos_armor_sovereign_regalia' => character.level >= 22,
+        // Attribute-specific build cosmetics
+        'cos_weapon_titan_greatsword' => attrLv('strength') >= 5,
+        'cos_aura_berserker_flare' => attrLv('strength') >= 10,
+        'cos_weapon_chronicle_grimoire' => attrLv('intelligence') >= 5,
+        'cos_armor_sage_trenchcoat' => attrLv('intelligence') >= 10,
+        'cos_armor_warden_platecoat' => attrLv('discipline') >= 5,
+        'cos_cloak_monolith_cloak' => attrLv('discipline') >= 10,
+        'cos_cloak_eclipse_shroud' => attrLv('soul') >= 5,
+        'cos_aura_lunar_serenity' => attrLv('soul') >= 10,
+        'cos_weapon_sovereign_halberd' => attrLv('achievement') >= 5,
+        'cos_cloak_apex_banner' => attrLv('achievement') >= 10,
         _ => false,
       };
 
@@ -360,11 +408,13 @@ class ProgressionService {
     return (trials: updated, newlyCompleted: newlyCompleted);
   }
 
-  /// Evaluates purely cosmetic Honor Badges based on trials, quests, and streaks.
+  /// Evaluates purely cosmetic Honor Badges based on trials, quests, streaks,
+  /// and attribute specialization levels.
   ({List<HonorBadge> badges, List<HonorBadge> newlyUnlocked})
       evaluateHonorBadges({
     required List<HonorBadge> currentBadges,
     required List<RealmTrial> trials,
+    required List<CharacterAttribute> attributes,
     required int completedQuestsCount,
     required int bestHabitStreak,
     DateTime? timestamp,
@@ -374,6 +424,8 @@ class ProgressionService {
         .where((t) => t.isClaimed && t.rewardBadgeId != null)
         .map((t) => t.rewardBadgeId!)
         .toSet();
+    final levelByKey = {for (final a in attributes) a.key: a.level};
+    int attrLv(String key) => levelByKey[key] ?? 1;
 
     final newlyUnlocked = <HonorBadge>[];
     final updated = <HonorBadge>[];
@@ -388,6 +440,12 @@ class ProgressionService {
           switch (badge.id) {
             'badge_campaign_star' => completedQuestsCount >= 1,
             'badge_iron_streak' => bestHabitStreak >= 3,
+            'badge_streak_14' => bestHabitStreak >= 14,
+            'badge_str_titan' => attrLv('strength') >= 5,
+            'badge_int_aether' => attrLv('intelligence') >= 5,
+            'badge_disc_aegis' => attrLv('discipline') >= 5,
+            'badge_soul_lotus' => attrLv('soul') >= 5,
+            'badge_ach_laurel' => attrLv('achievement') >= 5,
             _ => false,
           };
 

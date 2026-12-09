@@ -254,7 +254,7 @@ class _TasksScreenState extends State<TasksScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '$claimableDailyCount Daily Directive reward${claimableDailyCount > 1 ? 's' : ''} ready to claim in Quests',
+                          '$claimableDailyCount Daily Directive reward${claimableDailyCount > 1 ? 's' : ''} ready to claim in World',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.caption.copyWith(

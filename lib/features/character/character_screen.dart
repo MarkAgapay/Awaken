@@ -190,9 +190,13 @@ class CharacterScreen extends StatelessWidget {
 
                       const SizedBox(height: 10),
 
-                      // Cosmetic Equipment & Appearance
+                      // Visual Layered Avatar & Cosmetic Equipment Stage
                       EquipmentSection(
                         slots: controller.equipmentSlots,
+                        cosmetics: controller.cosmetics,
+                        auraColor: auraColor,
+                        characterLevel: character.level,
+                        settings: settings,
                         onSlotTapped: (slot) =>
                             _showEquipmentSelector(context, slot),
                       ),
