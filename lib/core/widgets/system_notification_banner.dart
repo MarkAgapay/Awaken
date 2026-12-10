@@ -82,95 +82,98 @@ class _SystemNotificationBannerState extends State<SystemNotificationBanner> {
             },
             child: notice == null
                 ? const SizedBox.shrink(key: ValueKey('empty_notice'))
-                : GestureDetector(
+                : Material(
                     key: ValueKey(notice.id),
-                    onTap: () => widget.onDismiss(notice.id),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceRpg.withValues(alpha: 0.96),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: notice.accentColor.withValues(alpha: 0.65),
-                          width: 1.1,
+                    type: MaterialType.transparency,
+                    child: GestureDetector(
+                      onTap: () => widget.onDismiss(notice.id),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: notice.accentColor.withValues(alpha: 0.25),
-                            blurRadius: 18,
-                            spreadRadius: -3,
-                            offset: const Offset(0, 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceRpg.withValues(alpha: 0.96),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: notice.accentColor.withValues(alpha: 0.65),
+                            width: 1.1,
                           ),
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            blurRadius: 14,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 3,
-                            height: notice.detail != null ? 34 : 22,
-                            decoration: BoxDecoration(
-                              color: notice.accentColor,
-                              borderRadius: BorderRadius.circular(2),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: notice.accentColor.withValues(alpha: 0.7),
-                                  blurRadius: 8,
-                                ),
-                              ],
+                          boxShadow: [
+                            BoxShadow(
+                              color: notice.accentColor.withValues(alpha: 0.25),
+                              blurRadius: 18,
+                              spreadRadius: -3,
+                              offset: const Offset(0, 6),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '[ ${notice.tag} ]',
-                                  style: AppTypography.systemTag.copyWith(
-                                    color: notice.accentColor,
-                                    fontSize: 10,
-                                    letterSpacing: 1.9,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  notice.message,
-                                  style: AppTypography.titleSmall.copyWith(
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                                if (notice.detail != null &&
-                                    notice.detail!.isNotEmpty) ...[
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    notice.detail!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.textSecondary,
-                                    ),
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 3,
+                              height: notice.detail != null ? 34 : 22,
+                              decoration: BoxDecoration(
+                                color: notice.accentColor,
+                                borderRadius: BorderRadius.circular(2),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: notice.accentColor.withValues(alpha: 0.7),
+                                    blurRadius: 8,
                                   ),
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: AppColors.textMuted,
-                          ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '[ ${notice.tag} ]',
+                                    style: AppTypography.systemTag.copyWith(
+                                      color: notice.accentColor,
+                                      fontSize: 10,
+                                      letterSpacing: 1.9,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    notice.message,
+                                    style: AppTypography.titleSmall.copyWith(
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  if (notice.detail != null &&
+                                      notice.detail!.isNotEmpty) ...[
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      notice.detail!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: AppColors.textMuted,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

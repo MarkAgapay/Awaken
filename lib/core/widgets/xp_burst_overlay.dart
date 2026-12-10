@@ -106,47 +106,50 @@ class _XpBurstOverlayState extends State<XpBurstOverlay>
           position: _slide,
           child: FadeTransition(
             opacity: _opacity,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              decoration: BoxDecoration(
-                color: AppColors.abyss.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: event.color.withValues(alpha: 0.85),
-                  width: 1.2,
+            child: Material(
+              type: MaterialType.transparency,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                decoration: BoxDecoration(
+                  color: AppColors.abyss.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: event.color.withValues(alpha: 0.85),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: event.color.withValues(alpha: 0.45),
+                      blurRadius: 18,
+                    ),
+                  ],
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: event.color.withValues(alpha: 0.45),
-                    blurRadius: 18,
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 16,
-                    color: event.color,
-                  ),
-                  const SizedBox(width: 7),
-                  Text(
-                    '+${event.xpAmount} XP',
-                    style: AppTypography.statValue.copyWith(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 16,
                       color: event.color,
-                      fontSize: 15,
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '· ${event.attributeName}',
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w600,
+                    const SizedBox(width: 7),
+                    Text(
+                      '+${event.xpAmount} XP',
+                      style: AppTypography.statValue.copyWith(
+                        color: event.color,
+                        fontSize: 15,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Text(
+                      '· ${event.attributeName}',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -307,17 +307,21 @@ class _ActivityCardState extends State<ActivityCard> {
                     if (dailyProgress != null && progressCaption != null) ...[
                       const SizedBox(height: 10),
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            progressCaption,
-                            style: AppTypography.caption.copyWith(
-                              color: dailyProgress >= 1.0
-                                  ? AppColors.success
-                                  : AppColors.textSecondary,
-                              fontWeight: FontWeight.w600,
+                          Expanded(
+                            child: Text(
+                              progressCaption,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.caption.copyWith(
+                                color: dailyProgress >= 1.0
+                                    ? AppColors.success
+                                    : AppColors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             '${(dailyProgress * 100).round()}%',
                             style: AppTypography.caption.copyWith(
@@ -340,37 +344,48 @@ class _ActivityCardState extends State<ActivityCard> {
 
                     // Footer metadata + Action button
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        AttributeBadge(
-                          name: attr.name,
-                          iconKey: attr.iconKey,
-                          color: accent,
-                          compact: true,
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              AttributeBadge(
+                                name: attr.name,
+                                iconKey: attr.iconKey,
+                                color: accent,
+                                compact: true,
+                                flexible: true,
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.electricBlue
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: AppColors.electricBlue
+                                        .withValues(alpha: 0.35),
+                                    width: 0.9,
+                                  ),
+                                ),
+                                child: Text(
+                                  '+${activity.xpReward} XP',
+                                  style: AppTypography.statValue.copyWith(
+                                    fontSize: 11.5,
+                                    color: AppColors.iceBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.electricBlue.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color:
-                                  AppColors.electricBlue.withValues(alpha: 0.35),
-                              width: 0.9,
-                            ),
-                          ),
-                          child: Text(
-                            '+${activity.xpReward} XP',
-                            style: AppTypography.statValue.copyWith(
-                              fontSize: 11.5,
-                              color: AppColors.iceBlue,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
+                        const SizedBox(width: 6),
                         if (!isCompletedTask &&
                             !widget.isDoneTodayOnce &&
                             widget.onStartFocus != null) ...[
@@ -380,13 +395,16 @@ class _ActivityCardState extends State<ActivityCard> {
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.all(6),
                             constraints: const BoxConstraints(),
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
                             icon: const Icon(
                               Icons.timer_outlined,
                               size: 19,
                               color: AppColors.textSecondary,
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                         ],
                         if (isCompletedTask)
                           const _DoneBadge(label: 'Cleared')
