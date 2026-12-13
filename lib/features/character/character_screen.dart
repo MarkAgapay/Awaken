@@ -245,6 +245,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                       child: AnatomicalAvatarStage(
                         activeAura: activeAura,
                         characterLevel: character.level,
+                        attributes: attributes,
                         settings: settings,
                         selectedAttribute: selectedAttribute,
                         shockwaveTrigger: _shockwaveTrigger,

@@ -2,17 +2,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/progression_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/aura_style.dart';
 import '../../../data/models/character_attribute.dart';
 import '../../../data/models/system_settings.dart';
+import 'anatomical_body_geometry.dart';
 
 /// Maps a [CharacterAttribute] to one of the 5 anatomical body-region slots:
-/// - `0`: Strength (muscles / arms / upper torso)
-/// - `1`: Intelligence (brain / head / neural halo)
-/// - `2`: Discipline (spine / skeletal frame)
-/// - `3`: Soul (chest / heart core)
-/// - `4`: 5th Attribute / Achievement (legs / stride / outer aura)
+/// - `0`: Strength (pectorals, deltoids, arms, abdominal core)
+/// - `1`: Intelligence (cranial neural lattice & glowing eyes)
+/// - `2`: Discipline (spinal column, central axis & posture frame)
+/// - `3`: Soul (central chest/heart core reactor & inner spirit channels)
+/// - `4`: 5th Attribute (quadriceps, calves & lower-body kinetic lines)
 int anatomicalSlotForAttribute(CharacterAttribute attribute) {
   return switch (attribute.key) {
     'strength' => 0,
@@ -24,14 +26,41 @@ int anatomicalSlotForAttribute(CharacterAttribute attribute) {
   };
 }
 
-/// Centered, full-height portrait anatomical character silhouette with active
-/// Aura effects, dynamic per-attribute body-region illumination, and a
-/// task-completion energy shockwave pulse.
+/// Immutable seed data for one slot in the pre-allocated rising aura particle pool.
+class _ParticleSeed {
+  const _ParticleSeed({
+    required this.xSpread,
+    required this.phaseOffset,
+    required this.speed,
+    required this.swayAmp,
+    required this.swayFreq,
+    required this.radius,
+    required this.streakLength,
+    required this.useSecondary,
+  });
+
+  final double xSpread; // Normalized -1.0 .. 1.0 horizontal spread
+  final double phaseOffset; // 0.0 .. 1.0
+  final double speed; // Multiplier on rise rate
+  final double swayAmp; // Horizontal sine sway in normalized units
+  final double swayFreq; // Cycles per rise
+  final double radius; // Base dot radius
+  final double streakLength; // Vertical energy tail length
+  final bool useSecondary;
+}
+
+/// High-detail procedural anatomical System character stage with:
+/// - Locked aspect-ratio symmetrical athletic vector figure (3 isolated layers)
+/// - Internal skeletal & meridian energy network scaling with attribute levels
+/// - 5 distinct anatomical highlight zones with multi-pass bloom & selection dimming
+/// - Continuous breathing idle loop & rank-scaled procedural rising aura particles
+/// - Meridian-traveling task-completion shockwave & upward ember burst
 class AnatomicalAvatarStage extends StatefulWidget {
   const AnatomicalAvatarStage({
     super.key,
     required this.activeAura,
     required this.characterLevel,
+    required this.attributes,
     required this.settings,
     this.selectedAttribute,
     this.shockwaveTrigger = 0,
@@ -41,10 +70,11 @@ class AnatomicalAvatarStage extends StatefulWidget {
 
   final AuraStyle activeAura;
   final int characterLevel;
+  final List<CharacterAttribute> attributes;
   final SystemSettings settings;
   final CharacterAttribute? selectedAttribute;
 
-  /// Monotonically increasing counter that fires the completion shockwave pulse.
+  /// Monotonically increasing counter that fires the meridian shockwave & ember burst.
   final int shockwaveTrigger;
   final Color? shockwaveColor;
   final int? shockwaveSlot;
@@ -55,10 +85,17 @@ class AnatomicalAvatarStage extends StatefulWidget {
 
 class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
     with TickerProviderStateMixin {
+  static const int _maxAmbientParticles = 42;
+  static const int _burstParticleCount = 18;
+
+  late final List<_ParticleSeed> _ambientPool;
+  late final List<_ParticleSeed> _burstPool;
+
   late final AnimationController _ambientController;
-  late final AnimationController _highlightController;
+  late final AnimationController _selectionController;
   late final AnimationController _shockwaveController;
 
+  AnatomicalBodyGeometry? _cachedGeometry;
   int? _displayedSlot;
   Color _displayedColor = AppColors.cyan;
 
@@ -68,15 +105,45 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
   @override
   void initState() {
     super.initState();
+
+    // Pre-allocate deterministic particle pools once (zero per-frame allocations)
+    final rng = math.Random(1337);
+    _ambientPool = List.generate(_maxAmbientParticles, (i) {
+      return _ParticleSeed(
+        xSpread: (rng.nextDouble() * 2.0) - 1.0,
+        phaseOffset: (i / _maxAmbientParticles + rng.nextDouble() * 0.08) % 1.0,
+        speed: 0.72 + rng.nextDouble() * 0.65,
+        swayAmp: 1.5 + rng.nextDouble() * 4.0,
+        swayFreq: 1.0 + rng.nextDouble() * 1.4,
+        radius: 1.2 + rng.nextDouble() * 1.7,
+        streakLength: 4.0 + rng.nextDouble() * 9.0,
+        useSecondary: i % 3 == 0,
+      );
+    });
+
+    final burstRng = math.Random(7331);
+    _burstPool = List.generate(_burstParticleCount, (i) {
+      return _ParticleSeed(
+        xSpread: (burstRng.nextDouble() * 2.0) - 1.0,
+        phaseOffset: burstRng.nextDouble() * 0.16,
+        speed: 0.9 + burstRng.nextDouble() * 0.85,
+        swayAmp: 2.0 + burstRng.nextDouble() * 5.0,
+        swayFreq: 1.5 + burstRng.nextDouble() * 1.5,
+        radius: 1.6 + burstRng.nextDouble() * 1.8,
+        streakLength: 10.0 + burstRng.nextDouble() * 14.0,
+        useSecondary: i.isOdd,
+      );
+    });
+
     _ambientController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 4500),
+      duration: const Duration(milliseconds: 4200),
     );
     if (_animateAmbient) {
       _ambientController.repeat();
     }
 
-    _highlightController = AnimationController(
+    _selectionController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
       value: widget.selectedAttribute != null ? 1.0 : 0.0,
@@ -96,32 +163,29 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
   void didUpdateWidget(covariant AnatomicalAvatarStage oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Sync ambient animation setting
     if (_animateAmbient && !_ambientController.isAnimating) {
       _ambientController.repeat();
     } else if (!_animateAmbient && _ambientController.isAnimating) {
       _ambientController.stop();
     }
 
-    // Smoothly transition anatomical highlight region
     final nextAttr = widget.selectedAttribute;
     if (nextAttr != null) {
       final nextSlot = anatomicalSlotForAttribute(nextAttr);
-      final changedRegion =
+      final changed =
           nextSlot != _displayedSlot || nextAttr.color != _displayedColor;
       _displayedSlot = nextSlot;
       _displayedColor = nextAttr.color;
-      if (changedRegion) {
-        _highlightController.forward(from: 0.25);
-      } else if (_highlightController.status != AnimationStatus.completed &&
-          _highlightController.status != AnimationStatus.forward) {
-        _highlightController.forward();
+      if (changed) {
+        _selectionController.forward(from: 0.25);
+      } else if (_selectionController.status != AnimationStatus.completed &&
+          _selectionController.status != AnimationStatus.forward) {
+        _selectionController.forward();
       }
     } else if (oldWidget.selectedAttribute != null) {
-      _highlightController.reverse();
+      _selectionController.reverse();
     }
 
-    // Fire completion shockwave surge when triggered
     if (widget.shockwaveTrigger != oldWidget.shockwaveTrigger &&
         widget.shockwaveTrigger > 0) {
       if (widget.shockwaveSlot != null) {
@@ -140,90 +204,184 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
   @override
   void dispose() {
     _ambientController.dispose();
-    _highlightController.dispose();
+    _selectionController.dispose();
     _shockwaveController.dispose();
     super.dispose();
+  }
+
+  AnatomicalBodyGeometry _geometryFor(Size figureSize) {
+    final existing = _cachedGeometry;
+    if (existing != null && existing.size == figureSize) {
+      return existing;
+    }
+    final built = AnatomicalBodyGeometry.forSize(figureSize);
+    _cachedGeometry = built;
+    return built;
   }
 
   @override
   Widget build(BuildContext context) {
     final merged = Listenable.merge([
       _ambientController,
-      _highlightController,
+      _selectionController,
       _shockwaveController,
     ]);
 
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: merged,
-        builder: (context, _) {
-          final highlightIntensity =
-              Curves.easeOutCubic.transform(_highlightController.value);
-          final shockwaveProgress = _shockwaveController.isAnimating ||
-                  _shockwaveController.value > 0 &&
-                      _shockwaveController.value < 1
-              ? _shockwaveController.value
-              : 0.0;
+    // Map attributes cleanly by anatomical slot (0..4)
+    final slotAttributes = <int, CharacterAttribute>{};
+    for (final attr in widget.attributes) {
+      slotAttributes[anatomicalSlotForAttribute(attr)] = attr;
+    }
 
-          return CustomPaint(
-            painter: _AnatomicalCharacterPainter(
-              pulse: _animateAmbient ? _ambientController.value : 0.2,
-              aura: widget.activeAura,
-              characterLevel: widget.characterLevel,
-              highlightedSlot: _displayedSlot,
-              highlightColor: _displayedColor,
-              highlightIntensity: highlightIntensity,
-              shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
-              shockwaveColor: widget.shockwaveColor ?? _displayedColor,
-              shockwaveProgress: shockwaveProgress,
-              effectsEnabled: widget.settings.visualEffectsEnabled,
-            ),
-            size: Size.infinite,
-          );
-        },
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stageW = constraints.maxWidth;
+        final stageH = constraints.maxHeight;
+        if (stageW <= 0 || stageH <= 0) return const SizedBox.shrink();
+
+        // Compute locked 0.56 aspect-ratio dimensions for the symmetrical figure
+        const figureAspect = 0.56;
+        double figW = stageH * figureAspect;
+        double figH = stageH;
+        if (figW > stageW) {
+          figW = stageW;
+          figH = figW / figureAspect;
+        }
+        final figureSize = Size(figW, figH);
+        final geometry = _geometryFor(figureSize);
+
+        return AnimatedBuilder(
+          animation: merged,
+          builder: (context, _) {
+            final cycle = _animateAmbient ? _ambientController.value : 0.22;
+            final selectionMix =
+                Curves.easeOutCubic.transform(_selectionController.value);
+            final shockwaveProgress = (_shockwaveController.isAnimating ||
+                    (_shockwaveController.value > 0 &&
+                        _shockwaveController.value < 1))
+                ? _shockwaveController.value
+                : 0.0;
+
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                // Background Layer (Full-bleed Aura Pedestal + Rising Particle Pool)
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _AuraAndParticlesPainter(
+                        cycle: cycle,
+                        aura: widget.activeAura,
+                        characterLevel: widget.characterLevel,
+                        figureSize: figureSize,
+                        geometry: geometry,
+                        selectedColor: _displayedColor,
+                        selectionMix: selectionMix,
+                        shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
+                        shockwaveColor: widget.shockwaveColor ?? _displayedColor,
+                        shockwaveProgress: shockwaveProgress,
+                        ambientPool: _ambientPool,
+                        burstPool: _burstPool,
+                        effectsEnabled: widget.settings.visualEffectsEnabled,
+                        animateParticles: _animateAmbient,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Foreground Layer (Locked Aspect-Ratio Symmetrical Vector Figure)
+                RepaintBoundary(
+                  child: SizedBox(
+                    width: figW,
+                    height: figH,
+                    child: CustomPaint(
+                      painter: _AnatomicalFigurePainter(
+                        cycle: cycle,
+                        aura: widget.activeAura,
+                        geometry: geometry,
+                        slotAttributes: slotAttributes,
+                        selectedSlot: _displayedSlot,
+                        selectedColor: _displayedColor,
+                        selectionMix: selectionMix,
+                        shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
+                        shockwaveColor: widget.shockwaveColor ?? _displayedColor,
+                        shockwaveProgress: shockwaveProgress,
+                        effectsEnabled: widget.settings.visualEffectsEnabled,
+                        animateBreath: _animateAmbient,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }
 
-class _AnatomicalCharacterPainter extends CustomPainter {
-  const _AnatomicalCharacterPainter({
-    required this.pulse,
+/// Background layer rendering the holographic pedestal, active Aura geometry,
+/// rank-scaled rising ember/wisp particles, and completion particle burst.
+class _AuraAndParticlesPainter extends CustomPainter {
+  const _AuraAndParticlesPainter({
+    required this.cycle,
     required this.aura,
     required this.characterLevel,
-    required this.highlightedSlot,
-    required this.highlightColor,
-    required this.highlightIntensity,
+    required this.figureSize,
+    required this.geometry,
+    required this.selectedColor,
+    required this.selectionMix,
     required this.shockwaveSlot,
     required this.shockwaveColor,
     required this.shockwaveProgress,
+    required this.ambientPool,
+    required this.burstPool,
     required this.effectsEnabled,
+    required this.animateParticles,
   });
 
-  final double pulse;
+  final double cycle;
   final AuraStyle aura;
   final int characterLevel;
-  final int? highlightedSlot;
-  final Color highlightColor;
-  final double highlightIntensity;
+  final Size figureSize;
+  final AnatomicalBodyGeometry geometry;
+  final Color selectedColor;
+  final double selectionMix;
   final int? shockwaveSlot;
   final Color shockwaveColor;
   final double shockwaveProgress;
+  final List<_ParticleSeed> ambientPool;
+  final List<_ParticleSeed> burstPool;
   final bool effectsEnabled;
+  final bool animateParticles;
+
+  /// Rank tier index (0 = E-Rank .. 5 = S-Rank) used to scale aura & particles.
+  int get _rankIndex {
+    final current = ProgressionConfig.rankTierForLevel(characterLevel);
+    final idx = ProgressionConfig.rankTiers.indexWhere(
+      (t) => t.code == current.code,
+    );
+    return idx < 0 ? 0 : idx;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
-    final cx = size.width / 2;
-    // Scale character height smoothly within available portrait stage
-    final figHeight = math.min(size.height * 0.78, size.width * 1.48);
-    final topY = (size.height - figHeight) * 0.44;
-    final baseY = topY + figHeight;
-    final unit = figHeight / 100.0; // Normalized 0..100 anatomical coordinate scale
-    final breath = math.sin(pulse * math.pi * 2);
+    final cx = size.width * 0.5;
+    final figOffsetY = (size.height - figureSize.height) * 0.5;
+    final topY = figOffsetY + geometry.topY;
+    final baseY = figOffsetY + geometry.baseY;
+    final u = geometry.unit;
+    final breath = math.sin(cycle * math.pi * 2);
 
-    // Compute shockwave surge envelope (fast peak at 0.22, glowing sustain, fade out)
+    // Rank & level progression factor (0.0 at Lv. 1 -> 1.0 at Lv. 50+)
+    final rankRatio = (_rankIndex / 5.0).clamp(0.0, 1.0);
+    final levelRatio = ((characterLevel - 1) / 49.0).clamp(0.0, 1.0);
+    final powerScale = (rankRatio * 0.55 + levelRatio * 0.45).clamp(0.0, 1.0);
+
+    // Shockwave envelope
     final double shockSurge;
     if (shockwaveProgress <= 0 || shockwaveProgress >= 1) {
       shockSurge = 0.0;
@@ -234,119 +392,45 @@ class _AnatomicalCharacterPainter extends CustomPainter {
           1.0 - Curves.easeInOut.transform((shockwaveProgress - 0.22) / 0.78);
     }
 
-    // Active focal tint blends Aura with highlighted attribute subtly
-    final activeTint = highlightIntensity > 0.01
-        ? Color.lerp(aura.accentColor, highlightColor, 0.35 * highlightIntensity)!
+    // Shift aura primary tint smoothly toward the selected attribute color
+    final primary = selectionMix > 0.01
+        ? Color.lerp(aura.accentColor, selectedColor, 0.52 * selectionMix)!
         : aura.accentColor;
+    final secondary = selectionMix > 0.01
+        ? Color.lerp(aura.secondaryColor, selectedColor, 0.32 * selectionMix)!
+        : aura.secondaryColor;
 
-    // -------------------------------------------------------------------------
-    // LAYER 1: Pedestal & Active Aura Field
-    // -------------------------------------------------------------------------
-    _drawPedestalAndAura(
-      canvas,
-      size,
-      cx,
-      topY,
-      baseY,
-      unit,
-      breath,
-      activeTint,
-      shockSurge,
-    );
+    final stageCenter = Offset(cx, topY + u * 44);
+    final backdropRadius = u * (38 + powerScale * 12 + 1.8 * breath + shockSurge * 9);
 
-    // -------------------------------------------------------------------------
-    // LAYER 2: Full-Height Anatomical Silhouette Base & Blueprint Meridians
-    // -------------------------------------------------------------------------
-    final bodyPath = _buildAnatomicalBodyPath(cx, topY, unit);
-    _drawSilhouetteBase(canvas, bodyPath, cx, topY, baseY, unit, activeTint);
-
-    // -------------------------------------------------------------------------
-    // LAYER 3: Dynamic Body-Region Attribute Highlight Layer
-    // -------------------------------------------------------------------------
-    final effectiveSlot = shockSurge > 0.05
-        ? (shockwaveSlot ?? highlightedSlot)
-        : highlightedSlot;
-    final effectiveColor = shockSurge > 0.05 ? shockwaveColor : highlightColor;
-    final effectiveIntensity =
-        math.max(highlightIntensity, shockSurge).clamp(0.0, 1.0);
-
-    if (effectiveSlot != null && effectiveIntensity > 0.01) {
-      _drawAnatomicalRegionHighlight(
-        canvas: canvas,
-        bodyPath: bodyPath,
-        cx: cx,
-        topY: topY,
-        unit: unit,
-        slot: effectiveSlot,
-        color: effectiveColor,
-        intensity: effectiveIntensity,
-        surge: shockSurge,
-        breath: breath,
-      );
-    }
-
-    // -------------------------------------------------------------------------
-    // LAYER 4: Completion Energy Shockwave Ripple & Upward Surge
-    // -------------------------------------------------------------------------
-    if (shockSurge > 0.01 && effectiveSlot != null) {
-      _drawCompletionShockwave(
-        canvas: canvas,
-        cx: cx,
-        topY: topY,
-        baseY: baseY,
-        unit: unit,
-        slot: effectiveSlot,
-        color: shockwaveColor,
-        progress: shockwaveProgress,
-        surge: shockSurge,
-      );
-    }
-  }
-
-  void _drawPedestalAndAura(
-    Canvas canvas,
-    Size size,
-    double cx,
-    double topY,
-    double baseY,
-    double unit,
-    double breath,
-    Color tint,
-    double shockSurge,
-  ) {
-    final primary = aura.accentColor;
-    final secondary = aura.secondaryColor;
-    final centerStage = Offset(cx, topY + unit * 44);
-    final auraRadius = unit * (36 + 1.8 * breath + shockSurge * 8);
-
-    // Ambient radial backdrop aura glow
+    // 1. Ambient atmospheric radial aura glow
     canvas.drawCircle(
-      centerStage,
-      auraRadius * 1.45,
+      stageCenter,
+      backdropRadius * 1.45,
       Paint()
         ..shader = RadialGradient(
           colors: [
-            primary.withValues(alpha: 0.17 + shockSurge * 0.14),
-            secondary.withValues(alpha: 0.06 + shockSurge * 0.05),
+            primary.withValues(alpha: 0.14 + powerScale * 0.14 + shockSurge * 0.14),
+            secondary.withValues(alpha: 0.05 + powerScale * 0.06 + shockSurge * 0.05),
             Colors.transparent,
           ],
           stops: const [0.0, 0.52, 1.0],
         ).createShader(
-          Rect.fromCircle(center: centerStage, radius: auraRadius * 1.45),
+          Rect.fromCircle(center: stageCenter, radius: backdropRadius * 1.45),
         ),
     );
 
-    // Holographic floor pedestal rings
-    final pedY = baseY + unit * 1.2;
+    // 2. Grounded holographic floor pedestal rings
+    final pedY = baseY + u * 0.8;
     final outerRect = Rect.fromCenter(
       center: Offset(cx, pedY),
-      width: unit * 56,
-      height: unit * 8.5,
+      width: u * (54 + powerScale * 10),
+      height: u * 8.2,
     );
     final innerRect = Rect.fromCenter(
       center: Offset(cx, pedY),
-      width: unit * 36,
-      height: unit * 5.2,
+      width: u * 35,
+      height: u * 5.0,
     );
 
     canvas.drawOval(
@@ -354,7 +438,7 @@ class _AnatomicalCharacterPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            tint.withValues(alpha: 0.34 + shockSurge * 0.2),
+            primary.withValues(alpha: 0.30 + powerScale * 0.18 + shockSurge * 0.2),
             Colors.transparent,
           ],
         ).createShader(outerRect),
@@ -362,861 +446,1026 @@ class _AnatomicalCharacterPainter extends CustomPainter {
     canvas.drawOval(
       outerRect,
       Paint()
-        ..color = primary.withValues(alpha: 0.42 + shockSurge * 0.25)
+        ..color = primary.withValues(alpha: 0.40 + powerScale * 0.25 + shockSurge * 0.2)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
+        ..strokeWidth = 1.25,
     );
     canvas.drawOval(
       innerRect,
       Paint()
-        ..color = tint.withValues(alpha: 0.75)
+        ..color = secondary.withValues(alpha: 0.72)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1,
     );
 
     if (!effectsEnabled) return;
 
-    // Pattern-specific Aura Geometry behind the silhouette
-    final haloCenter = Offset(cx, topY + unit * 38);
-    final haloRadius = unit * (24 + 1.1 * breath);
-    final sweep = pulse * math.pi * 2;
+    // 3. Pattern-specific Aura Halo Geometry
+    final haloCenter = Offset(cx, topY + u * 36);
+    final haloRadius = u * (24 + powerScale * 4.5 + 1.0 * breath);
+    final sweep = cycle * math.pi * 2;
+    _drawAuraMotif(
+      canvas: canvas,
+      center: haloCenter,
+      radius: haloRadius,
+      sweep: sweep,
+      breath: breath,
+      baseY: baseY,
+      u: u,
+      primary: primary,
+      secondary: secondary,
+      powerScale: powerScale,
+    );
+
+    // 4. Rank-scaled Rising Procedural Aura Particle Pool (zero allocations)
+    final activeCount =
+        (10 + (powerScale * (ambientPool.length - 10)).round())
+            .clamp(10, ambientPool.length);
+    final speedMultiplier = 0.85 + powerScale * 0.75;
+    final particlePaint = Paint()..strokeCap = StrokeCap.round;
+
+    for (var i = 0; i < activeCount; i++) {
+      final seed = ambientPool[i];
+      final rawPhase = animateParticles
+          ? (seed.phaseOffset + cycle * seed.speed * speedMultiplier) % 1.0
+          : seed.phaseOffset;
+      final fade = math.sin(rawPhase * math.pi).clamp(0.0, 1.0);
+      final xBase = cx + seed.xSpread * u * (28 + powerScale * 8);
+      final xSway =
+          math.sin(rawPhase * math.pi * 2 * seed.swayFreq + i) * seed.swayAmp;
+      final px = xBase + xSway;
+      final py = baseY - (rawPhase * u * 94);
+
+      final color = seed.useSecondary ? secondary : primary;
+      final alpha = (fade * (0.36 + powerScale * 0.42)).clamp(0.0, 0.92);
+
+      // Lightweight energy wisp tail (no per-particle blur for 60 FPS)
+      particlePaint
+        ..color = color.withValues(alpha: alpha * 0.42)
+        ..strokeWidth = seed.radius * 0.95;
+      canvas.drawLine(
+        Offset(px, py),
+        Offset(px, py + seed.streakLength * (0.7 + powerScale * 0.6)),
+        particlePaint,
+      );
+
+      // Soft outer halo dot + crisp bright ember core
+      canvas.drawCircle(
+        Offset(px, py),
+        seed.radius * 1.9,
+        Paint()..color = color.withValues(alpha: alpha * 0.24),
+      );
+      canvas.drawCircle(
+        Offset(px, py),
+        seed.radius,
+        Paint()..color = Color.lerp(color, Colors.white, 0.45)!.withValues(alpha: alpha),
+      );
+    }
+
+    // 5. Task-Completion Upward Ember Burst from Active Zone
+    if (shockwaveProgress > 0 && shockwaveProgress < 1) {
+      final localFocal =
+          geometry.focalPointsBySlot[shockwaveSlot ?? 3] ?? geometry.soulCoreCenter;
+      final burstOrigin = Offset(
+        cx + (localFocal.dx - geometry.cx),
+        figOffsetY + localFocal.dy,
+      );
+
+      for (var i = 0; i < burstPool.length; i++) {
+        final seed = burstPool[i];
+        final localT =
+            ((shockwaveProgress - seed.phaseOffset) / (1.0 - seed.phaseOffset))
+                .clamp(0.0, 1.0);
+        if (localT <= 0 || localT >= 1) continue;
+
+        final ease = Curves.easeOutCubic.transform(localT);
+        final alpha = ((1.0 - localT) * 0.95).clamp(0.0, 1.0);
+        final px = burstOrigin.dx +
+            seed.xSpread * u * (8 + ease * 24) +
+            math.sin(localT * math.pi * 2) * seed.swayAmp * 0.5;
+        final py = burstOrigin.dy - ease * u * (24 + seed.speed * 34);
+
+        final burstColor = seed.useSecondary
+            ? Color.lerp(shockwaveColor, Colors.white, 0.35)!
+            : shockwaveColor;
+
+        particlePaint
+          ..color = burstColor.withValues(alpha: alpha * 0.52)
+          ..strokeWidth = seed.radius * 0.9;
+        canvas.drawLine(
+          Offset(px, py),
+          Offset(px, py + seed.streakLength * (1.0 - localT * 0.5)),
+          particlePaint,
+        );
+        canvas.drawCircle(
+          Offset(px, py),
+          seed.radius * 1.1,
+          Paint()..color = Colors.white.withValues(alpha: alpha * 0.9),
+        );
+      }
+    }
+  }
+
+  void _drawAuraMotif({
+    required Canvas canvas,
+    required Offset center,
+    required double radius,
+    required double sweep,
+    required double breath,
+    required double baseY,
+    required double u,
+    required Color primary,
+    required Color secondary,
+    required double powerScale,
+  }) {
+    final alphaBoost = 0.72 + powerScale * 0.38;
+
+    void drawDualArcs(double r, double startAngle, Color c1, Color c2) {
+      canvas.drawCircle(
+        center,
+        r * 0.92,
+        Paint()
+          ..color = c1.withValues(alpha: (0.14 * alphaBoost).clamp(0.0, 0.45))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+      final rect = Rect.fromCircle(center: center, radius: r);
+      canvas.drawArc(
+        rect,
+        startAngle,
+        math.pi * 0.46,
+        false,
+        Paint()
+          ..color = c1.withValues(alpha: (0.55 * alphaBoost).clamp(0.0, 0.9))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.7
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawArc(
+        rect,
+        startAngle + math.pi,
+        math.pi * 0.46,
+        false,
+        Paint()
+          ..color = c2.withValues(alpha: (0.50 * alphaBoost).clamp(0.0, 0.9))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.7
+          ..strokeCap = StrokeCap.round,
+      );
+    }
 
     switch (aura.pattern) {
       case AuraPattern.spark:
-        _drawDualArcs(canvas, haloCenter, haloRadius, sweep, primary, secondary);
-
+        drawDualArcs(radius, sweep, primary, secondary);
       case AuraPattern.ember:
-        _drawDualArcs(canvas, haloCenter, haloRadius * 0.94, sweep, primary, secondary);
-        // Rising kinetic ember chevrons on either side
+        drawDualArcs(radius * 0.94, sweep, primary, secondary);
         final chevronPaint = Paint()
-          ..color = primary.withValues(alpha: 0.32 + 0.15 * breath)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
           ..strokeCap = StrokeCap.round;
         for (var i = 0; i < 3; i++) {
-          final p = (pulse + i * 0.33) % 1.0;
-          final y = baseY - p * unit * 72;
-          final alpha = (1.0 - p) * 0.55;
-          chevronPaint.color = primary.withValues(alpha: alpha);
-          final spread = unit * (18 + i * 3.5);
+          final p = (cycle + i * 0.33) % 1.0;
+          final y = baseY - p * u * 72;
+          chevronPaint.color =
+              primary.withValues(alpha: ((1.0 - p) * 0.55 * alphaBoost).clamp(0.0, 0.85));
+          final spread = u * (19 + i * 3.5);
           canvas.drawLine(
-            Offset(cx - spread, y + 6),
-            Offset(cx - spread + 5, y),
+            Offset(center.dx - spread, y + 6),
+            Offset(center.dx - spread + 5, y),
             chevronPaint,
           );
           canvas.drawLine(
-            Offset(cx + spread, y + 6),
-            Offset(cx + spread - 5, y),
+            Offset(center.dx + spread, y + 6),
+            Offset(center.dx + spread - 5, y),
             chevronPaint,
           );
         }
-
       case AuraPattern.astral:
         canvas.drawCircle(
-          haloCenter,
-          haloRadius * 1.08,
+          center,
+          radius * 1.08,
           Paint()
-            ..color = primary.withValues(alpha: 0.22)
+            ..color = primary.withValues(alpha: 0.24)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.0,
         );
-        // Orbiting celestial stars
         for (var i = 0; i < 6; i++) {
-          final angle = sweep + (i * math.pi / 3);
-          final pt = Offset(
-            haloCenter.dx + haloRadius * 1.08 * math.cos(angle),
-            haloCenter.dy + haloRadius * 1.08 * math.sin(angle),
-          );
+          final a = sweep + i * (math.pi / 3);
           canvas.drawCircle(
-            pt,
+            Offset(
+              center.dx + radius * 1.08 * math.cos(a),
+              center.dy + radius * 1.08 * math.sin(a),
+            ),
             i.isEven ? 2.4 : 1.6,
-            Paint()..color = (i.isEven ? primary : secondary).withValues(alpha: 0.78),
+            Paint()..color = (i.isEven ? primary : secondary).withValues(alpha: 0.8),
           );
         }
-
       case AuraPattern.sovereign:
         canvas.drawCircle(
-          haloCenter,
-          haloRadius * 1.05,
+          center,
+          radius * 1.04,
           Paint()
             ..color = primary.withValues(alpha: 0.32)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6,
+            ..strokeWidth = 1.5,
         );
-        canvas.drawCircle(
-          haloCenter,
-          haloRadius * 1.18,
-          Paint()
-            ..color = secondary.withValues(alpha: 0.22)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0,
-        );
-        _drawDualArcs(canvas, haloCenter, haloRadius * 1.18, -sweep, primary, secondary);
-
+        drawDualArcs(radius * 1.18, -sweep, primary, secondary);
       case AuraPattern.orbital:
         for (final tilt in [-0.36, 0.36]) {
           canvas.save();
-          canvas.translate(haloCenter.dx, haloCenter.dy);
+          canvas.translate(center.dx, center.dy);
           canvas.rotate(tilt);
           canvas.drawOval(
             Rect.fromCenter(
               center: Offset.zero,
-              width: haloRadius * 2.5,
-              height: haloRadius * 0.85,
+              width: radius * 2.5,
+              height: radius * 0.82,
             ),
             Paint()
               ..color = primary.withValues(alpha: 0.32)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.2,
           );
-          final orbAngle = sweep * (tilt > 0 ? 1 : -1);
+          final orbA = sweep * (tilt > 0 ? 1 : -1);
           canvas.drawCircle(
-            Offset(
-              haloRadius * 1.25 * math.cos(orbAngle),
-              haloRadius * 0.425 * math.sin(orbAngle),
-            ),
-            2.6,
+            Offset(radius * 1.25 * math.cos(orbA), radius * 0.41 * math.sin(orbA)),
+            2.5,
             Paint()..color = secondary.withValues(alpha: 0.9),
           );
           canvas.restore();
         }
-
       case AuraPattern.bastion:
-        // Hexagonal geometric shield field
-        final hexPath = Path();
+        final hex = Path();
         for (var i = 0; i < 6; i++) {
           final a = -math.pi / 2 + i * (math.pi / 3);
           final pt = Offset(
-            haloCenter.dx + haloRadius * 1.12 * math.cos(a),
-            haloCenter.dy + haloRadius * 1.12 * math.sin(a),
+            center.dx + radius * 1.12 * math.cos(a),
+            center.dy + radius * 1.12 * math.sin(a),
           );
           if (i == 0) {
-            hexPath.moveTo(pt.dx, pt.dy);
+            hex.moveTo(pt.dx, pt.dy);
           } else {
-            hexPath.lineTo(pt.dx, pt.dy);
+            hex.lineTo(pt.dx, pt.dy);
           }
         }
-        hexPath.close();
+        hex.close();
         canvas.drawPath(
-          hexPath,
+          hex,
           Paint()
             ..color = primary.withValues(alpha: 0.28 + 0.08 * breath)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.4,
         );
-        _drawDualArcs(canvas, haloCenter, haloRadius * 0.9, sweep, primary, secondary);
-
+        drawDualArcs(radius * 0.9, sweep, primary, secondary);
       case AuraPattern.eclipse:
         canvas.drawCircle(
-          haloCenter,
-          haloRadius * 1.02,
+          center,
+          radius * 1.02,
           Paint()
-            ..color = primary.withValues(alpha: 0.28)
+            ..color = primary.withValues(alpha: 0.30)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.0
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
         );
         canvas.drawCircle(
-          haloCenter,
-          haloRadius * 1.02,
+          center,
+          radius * 1.02,
           Paint()
             ..color = secondary.withValues(alpha: 0.45)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.0,
         );
-
       case AuraPattern.zenith:
-        _drawDualArcs(canvas, haloCenter, haloRadius * 1.02, sweep, primary, secondary);
-        _drawDualArcs(canvas, haloCenter, haloRadius * 1.22, -sweep * 1.3, secondary, primary);
-    }
-
-    // Subtle rising aura motes
-    final wispPaint = Paint();
-    for (var i = 0; i < 6; i++) {
-      final phase = (pulse + i * 0.166) % 1.0;
-      final side = i.isEven ? -1.0 : 1.0;
-      final xOff = side * unit * (14 + (i % 3) * 7.5 + math.sin(phase * math.pi * 2) * 2.5);
-      final yPos = baseY - phase * unit * 84;
-      final alpha = math.sin(phase * math.pi) * 0.58;
-      wispPaint.color = (i.isEven ? primary : secondary).withValues(alpha: alpha);
-      canvas.drawCircle(Offset(cx + xOff, yPos), 1.8, wispPaint);
+        drawDualArcs(radius * 1.0, sweep, primary, secondary);
+        drawDualArcs(radius * 1.22, -sweep * 1.25, secondary, primary);
     }
   }
 
-  void _drawDualArcs(
-    Canvas canvas,
-    Offset center,
-    double radius,
-    double sweepStart,
-    Color primary,
-    Color secondary,
-  ) {
-    canvas.drawCircle(
-      center,
-      radius * 0.92,
-      Paint()
-        ..color = primary.withValues(alpha: 0.15)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    canvas.drawArc(
-      rect,
-      sweepStart,
-      math.pi * 0.44,
-      false,
-      Paint()
-        ..color = primary.withValues(alpha: 0.58)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawArc(
-      rect,
-      sweepStart + math.pi,
-      math.pi * 0.44,
-      false,
-      Paint()
-        ..color = secondary.withValues(alpha: 0.52)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..strokeCap = StrokeCap.round,
-    );
+  @override
+  bool shouldRepaint(covariant _AuraAndParticlesPainter oldDelegate) {
+    return oldDelegate.cycle != cycle ||
+        oldDelegate.aura.id != aura.id ||
+        oldDelegate.characterLevel != characterLevel ||
+        oldDelegate.selectionMix != selectionMix ||
+        oldDelegate.selectedColor != selectedColor ||
+        oldDelegate.shockwaveProgress != shockwaveProgress ||
+        oldDelegate.effectsEnabled != effectsEnabled;
+  }
+}
+
+/// Foreground layer rendering the 3 stacked anatomical vector layers inside the
+/// locked aspect-ratio canvas with breathing motion, level-scaled conduits,
+/// attribute zone illumination, and meridian-traveling shockwave.
+class _AnatomicalFigurePainter extends CustomPainter {
+  const _AnatomicalFigurePainter({
+    required this.cycle,
+    required this.aura,
+    required this.geometry,
+    required this.slotAttributes,
+    required this.selectedSlot,
+    required this.selectedColor,
+    required this.selectionMix,
+    required this.shockwaveSlot,
+    required this.shockwaveColor,
+    required this.shockwaveProgress,
+    required this.effectsEnabled,
+    required this.animateBreath,
+  });
+
+  final double cycle;
+  final AuraStyle aura;
+  final AnatomicalBodyGeometry geometry;
+  final Map<int, CharacterAttribute> slotAttributes;
+  final int? selectedSlot;
+  final Color selectedColor;
+  final double selectionMix;
+  final int? shockwaveSlot;
+  final Color shockwaveColor;
+  final double shockwaveProgress;
+  final bool effectsEnabled;
+  final bool animateBreath;
+
+  /// Maps an attribute's level into a normalized 0.16..1.0 intensity factor:
+  /// Lv. 1 renders a clean faint blueprint, scaling smoothly brighter through Lv. 30+.
+  double _levelScale(int level) {
+    final normalized = ((level - 1) / 29.0).clamp(0.0, 1.0);
+    return 0.16 + Curves.easeOut.transform(normalized) * 0.84;
   }
 
-  /// Builds a clean, athletic, symmetric full-body anatomical silhouette path.
-  Path _buildAnatomicalBodyPath(double cx, double topY, double u) {
-    final p = Path();
-    // Start at top of crown (y = 3.5u)
-    p.moveTo(cx, topY + 3.5 * u);
-    // Right side of head & jawline
-    p.cubicTo(
-      cx + 5.8 * u, topY + 3.5 * u,
-      cx + 6.4 * u, topY + 10.0 * u,
-      cx + 4.4 * u, topY + 14.2 * u,
-    );
-    p.quadraticBezierTo(cx + 3.0 * u, topY + 16.0 * u, cx + 2.8 * u, topY + 17.5 * u);
-    // Right neck -> trapezius -> shoulder
-    p.quadraticBezierTo(cx + 3.4 * u, topY + 19.8 * u, cx + 9.2 * u, topY + 21.0 * u);
-    p.quadraticBezierTo(cx + 14.2 * u, topY + 21.8 * u, cx + 15.6 * u, topY + 26.2 * u);
-    // Right outer arm (deltoid -> bicep -> forearm -> hand)
-    p.cubicTo(
-      cx + 17.2 * u, topY + 32.5 * u,
-      cx + 18.8 * u, topY + 40.5 * u,
-      cx + 21.0 * u, topY + 48.0 * u,
-    );
-    // Right hand
-    p.quadraticBezierTo(cx + 22.4 * u, topY + 52.8 * u, cx + 20.4 * u, topY + 55.2 * u);
-    p.quadraticBezierTo(cx + 18.5 * u, topY + 55.5 * u, cx + 17.6 * u, topY + 52.2 * u);
-    // Right inner forearm -> inner bicep -> armpit
-    p.cubicTo(
-      cx + 15.4 * u, topY + 44.5 * u,
-      cx + 13.4 * u, topY + 37.0 * u,
-      cx + 11.4 * u, topY + 30.8 * u,
-    );
-    // Right lat / torso taper -> waist -> hip
-    p.cubicTo(
-      cx + 10.6 * u, topY + 38.0 * u,
-      cx + 8.6 * u, topY + 43.5 * u,
-      cx + 9.4 * u, topY + 49.5 * u,
-    );
-    // Right outer thigh -> knee -> calf -> ankle -> foot
-    p.cubicTo(
-      cx + 11.5 * u, topY + 58.0 * u,
-      cx + 11.0 * u, topY + 67.5 * u,
-      cx + 9.8 * u, topY + 74.5 * u,
-    );
-    p.cubicTo(
-      cx + 11.2 * u, topY + 81.5 * u,
-      cx + 10.6 * u, topY + 89.5 * u,
-      cx + 9.8 * u, topY + 95.8 * u,
-    );
-    // Right foot
-    p.quadraticBezierTo(cx + 12.2 * u, topY + 98.4 * u, cx + 10.2 * u, topY + 99.6 * u);
-    p.lineTo(cx + 5.2 * u, topY + 99.6 * u);
-    p.quadraticBezierTo(cx + 4.4 * u, topY + 98.2 * u, cx + 5.0 * u, topY + 95.5 * u);
-    // Right inner calf -> knee -> inner thigh -> pelvis
-    p.cubicTo(
-      cx + 4.6 * u, topY + 87.0 * u,
-      cx + 4.2 * u, topY + 79.0 * u,
-      cx + 4.4 * u, topY + 73.0 * u,
-    );
-    p.cubicTo(
-      cx + 3.4 * u, topY + 66.5 * u,
-      cx + 2.2 * u, topY + 59.0 * u,
-      cx + 0.8 * u, topY + 55.2 * u,
-    );
-    // Pelvis arch to left inner thigh
-    p.lineTo(cx - 0.8 * u, topY + 55.2 * u);
-    p.cubicTo(
-      cx - 2.2 * u, topY + 59.0 * u,
-      cx - 3.4 * u, topY + 66.5 * u,
-      cx - 4.4 * u, topY + 73.0 * u,
-    );
-    p.cubicTo(
-      cx - 4.2 * u, topY + 79.0 * u,
-      cx - 4.6 * u, topY + 87.0 * u,
-      cx - 5.0 * u, topY + 95.5 * u,
-    );
-    // Left foot
-    p.quadraticBezierTo(cx - 4.4 * u, topY + 98.2 * u, cx - 5.2 * u, topY + 99.6 * u);
-    p.lineTo(cx - 10.2 * u, topY + 99.6 * u);
-    p.quadraticBezierTo(cx - 12.2 * u, topY + 98.4 * u, cx - 9.8 * u, topY + 95.8 * u);
-    // Left outer calf -> knee -> outer thigh
-    p.cubicTo(
-      cx - 10.6 * u, topY + 89.5 * u,
-      cx - 11.2 * u, topY + 81.5 * u,
-      cx - 9.8 * u, topY + 74.5 * u,
-    );
-    p.cubicTo(
-      cx - 11.0 * u, topY + 67.5 * u,
-      cx - 11.5 * u, topY + 58.0 * u,
-      cx - 9.4 * u, topY + 49.5 * u,
-    );
-    // Left hip -> waist -> lat -> armpit
-    p.cubicTo(
-      cx - 8.6 * u, topY + 43.5 * u,
-      cx - 10.6 * u, topY + 38.0 * u,
-      cx - 11.4 * u, topY + 30.8 * u,
-    );
-    // Left inner arm -> hand
-    p.cubicTo(
-      cx - 13.4 * u, topY + 37.0 * u,
-      cx - 15.4 * u, topY + 44.5 * u,
-      cx - 17.6 * u, topY + 52.2 * u,
-    );
-    p.quadraticBezierTo(cx - 18.5 * u, topY + 55.5 * u, cx - 20.4 * u, topY + 55.2 * u);
-    p.quadraticBezierTo(cx - 22.4 * u, topY + 52.8 * u, cx - 21.0 * u, topY + 48.0 * u);
-    // Left outer arm -> shoulder -> neck
-    p.cubicTo(
-      cx - 18.8 * u, topY + 40.5 * u,
-      cx - 17.2 * u, topY + 32.5 * u,
-      cx - 15.6 * u, topY + 26.2 * u,
-    );
-    p.quadraticBezierTo(cx - 14.2 * u, topY + 21.8 * u, cx - 9.2 * u, topY + 21.0 * u);
-    p.quadraticBezierTo(cx - 3.4 * u, topY + 19.8 * u, cx - 2.8 * u, topY + 17.5 * u);
-    // Left jawline -> head crown
-    p.quadraticBezierTo(cx - 3.0 * u, topY + 16.0 * u, cx - 4.4 * u, topY + 14.2 * u);
-    p.cubicTo(
-      cx - 6.4 * u, topY + 10.0 * u,
-      cx - 5.8 * u, topY + 3.5 * u,
-      cx, topY + 3.5 * u,
-    );
-    p.close();
-    return p;
+  int _levelForSlot(int slot) => slotAttributes[slot]?.level ?? 1;
+
+  Color _colorForSlot(int slot) {
+    final attr = slotAttributes[slot];
+    if (attr != null) return attr.color;
+    return switch (slot) {
+      0 => const Color(AppColors.strengthHex),
+      1 => const Color(AppColors.intelligenceHex),
+      2 => const Color(AppColors.disciplineHex),
+      3 => const Color(AppColors.soulHex),
+      _ => const Color(AppColors.achievementHex),
+    };
   }
 
-  void _drawSilhouetteBase(
+  @override
+  void paint(Canvas canvas, Size size) {
+    final g = geometry;
+    final u = g.unit;
+    final breath = animateBreath ? math.sin(cycle * math.pi * 2) : 0.0;
+    final pulse = 0.86 + 0.14 * breath;
+
+    // Shockwave surge envelope
+    final double shockSurge;
+    if (shockwaveProgress <= 0 || shockwaveProgress >= 1) {
+      shockSurge = 0.0;
+    } else if (shockwaveProgress < 0.24) {
+      shockSurge = Curves.easeOut.transform(shockwaveProgress / 0.24);
+    } else {
+      shockSurge =
+          1.0 - Curves.easeInOut.transform((shockwaveProgress - 0.24) / 0.76);
+    }
+
+    // Active tint blends Aura with selected attribute subtly
+    final activeRimTint = selectionMix > 0.01
+        ? Color.lerp(aura.accentColor, selectedColor, 0.42 * selectionMix)!
+        : aura.accentColor;
+
+    // Average attribute level drives baseline meridian network vitality
+    final avgLevel = slotAttributes.isEmpty
+        ? 1.0
+        : slotAttributes.values.fold<int>(0, (s, a) => s + a.level) /
+            slotAttributes.length;
+    final maxAttrLevel = slotAttributes.isEmpty
+        ? 1
+        : slotAttributes.values.fold<int>(
+            1,
+            (m, a) => a.level > m ? a.level : m,
+          );
+    final avgMeridianScale = _levelScale(avgLevel.round());
+
+    // Apply subtle living breathing transform anchored at the feet/pedestal
+    canvas.save();
+    if (animateBreath) {
+      final scaleX = 1.0 + 0.011 * breath;
+      final scaleY = 1.0 + 0.008 * breath;
+      canvas.translate(g.cx, g.baseY);
+      canvas.scale(scaleX, scaleY);
+      canvas.translate(-g.cx, -g.baseY);
+    }
+
+    // =========================================================================
+    // LAYER 1: Outer Silhouette & Crisp Rim Glow
+    // =========================================================================
+    _paintLayer1Silhouette(canvas, g, activeRimTint, shockSurge);
+
+    // =========================================================================
+    // LAYER 2: Internal Skeletal & Meridian Energy Network
+    // =========================================================================
+    _paintLayer2Meridians(
+      canvas: canvas,
+      g: g,
+      tint: activeRimTint,
+      avgScale: avgMeridianScale,
+      maxLevel: maxAttrLevel,
+      pulse: pulse,
+      selectionDim: 1.0 - 0.35 * selectionMix,
+    );
+
+    // =========================================================================
+    // LAYER 3: All 5 Distinct Anatomical Attribute Highlight Zones
+    // =========================================================================
+    for (var slot = 0; slot < 5; slot++) {
+      final attrLevel = _levelForSlot(slot);
+      final color = _colorForSlot(slot);
+      final levelScale = _levelScale(attrLevel);
+
+      final isSelected = selectedSlot == slot && selectionMix > 0.01;
+      final isShockTarget = shockwaveSlot == slot && shockSurge > 0.01;
+
+      // Selection ramps chosen zone to 1.0 luminous intensity while dimming others
+      double intensity;
+      if (isSelected) {
+        intensity = (levelScale * 0.45 + (1.0 - levelScale * 0.45) * selectionMix)
+            .clamp(0.0, 1.0);
+      } else {
+        final dimFactor = 1.0 - 0.68 * selectionMix;
+        intensity = (levelScale * 0.56 * dimFactor).clamp(0.07, 0.72);
+      }
+      if (isShockTarget) {
+        intensity = math.max(intensity, 0.85 + shockSurge * 0.45);
+      }
+
+      _paintAttributeZone(
+        canvas: canvas,
+        g: g,
+        slot: slot,
+        color: color,
+        attrLevel: attrLevel,
+        intensity: intensity,
+        isFocused: isSelected || isShockTarget,
+        surge: isShockTarget ? shockSurge : 0.0,
+        pulse: pulse,
+      );
+    }
+
+    // =========================================================================
+    // LAYER 4: Meridian-Traveling Task Completion Shockwave & Radial Rings
+    // =========================================================================
+    if (shockwaveProgress > 0 && shockwaveProgress < 1 && shockwaveSlot != null) {
+      _paintMeridianShockwave(
+        canvas: canvas,
+        g: g,
+        slot: shockwaveSlot!,
+        color: shockwaveColor,
+        progress: shockwaveProgress,
+        surge: shockSurge,
+        u: u,
+      );
+    }
+
+    canvas.restore();
+  }
+
+  void _paintLayer1Silhouette(
     Canvas canvas,
-    Path bodyPath,
-    double cx,
-    double topY,
-    double baseY,
-    double u,
-    Color tint,
+    AnatomicalBodyGeometry g,
+    Color rimColor,
+    double shockSurge,
   ) {
-    // Deep holographic obsidian fill with subtle vertical sheen
-    final fillRect = Rect.fromLTWH(cx - 24 * u, topY, 48 * u, baseY - topY);
+    final bounds = Rect.fromLTWH(
+      g.cx - 24 * g.unit,
+      g.topY,
+      48 * g.unit,
+      g.baseY - g.topY,
+    );
+
+    // Sleek dark-obsidian anatomical fill with subtle top-lit sheen
     canvas.drawPath(
-      bodyPath,
+      g.bodySilhouette,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color.lerp(const Color(0xFF0E1B34), tint, 0.14)!,
+            Color.lerp(const Color(0xFF101D36), rimColor, 0.14)!,
             const Color(0xFF0A1326),
-            const Color(0xFF070E1D),
+            const Color(0xFF060B18),
           ],
-        ).createShader(fillRect),
+          stops: const [0.0, 0.48, 1.0],
+        ).createShader(bounds),
     );
 
-    // Subtle internal anatomical blueprint meridians (clipped to body silhouette)
+    // Subtle internal chest/shoulder ambient depth gradient (clipped)
     canvas.save();
-    canvas.clipPath(bodyPath);
-
-    final meridianPaint = Paint()
-      ..color = tint.withValues(alpha: 0.16)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9;
-
-    // Central axis line
-    canvas.drawLine(
-      Offset(cx, topY + 16 * u),
-      Offset(cx, topY + 55 * u),
-      meridianPaint,
+    canvas.clipPath(g.bodySilhouette);
+    canvas.drawCircle(
+      Offset(g.cx, g.topY + 30 * g.unit),
+      20 * g.unit,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            rimColor.withValues(alpha: 0.10 + shockSurge * 0.12),
+            Colors.transparent,
+          ],
+        ).createShader(
+          Rect.fromCircle(
+            center: Offset(g.cx, g.topY + 30 * g.unit),
+            radius: 20 * g.unit,
+          ),
+        ),
     );
-    // Clavicle line
-    canvas.drawLine(
-      Offset(cx - 12 * u, topY + 23.5 * u),
-      Offset(cx + 12 * u, topY + 23.5 * u),
-      meridianPaint,
-    );
-    // Torso ribcage & abdominal guide arcs
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: Offset(cx, topY + 30 * u),
-        width: 17 * u,
-        height: 9 * u,
-      ),
-      0.15,
-      math.pi - 0.3,
-      false,
-      meridianPaint,
-    );
-    canvas.drawLine(
-      Offset(cx - 8 * u, topY + 48 * u),
-      Offset(cx + 8 * u, topY + 48 * u),
-      meridianPaint,
-    );
-    // Leg meridian lines
-    canvas.drawLine(
-      Offset(cx - 6.8 * u, topY + 54 * u),
-      Offset(cx - 7.5 * u, topY + 95 * u),
-      meridianPaint,
-    );
-    canvas.drawLine(
-      Offset(cx + 6.8 * u, topY + 54 * u),
-      Offset(cx + 7.5 * u, topY + 95 * u),
-      meridianPaint,
-    );
-
     canvas.restore();
 
-    // Crisp outer silhouette rim
+    // Soft outer rim glow + crisp sharp rim-light outline
+    if (effectsEnabled) {
+      canvas.drawPath(
+        g.bodySilhouette,
+        Paint()
+          ..color = rimColor.withValues(alpha: 0.28 + shockSurge * 0.22)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.2
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5),
+      );
+    }
     canvas.drawPath(
-      bodyPath,
+      g.bodySilhouette,
       Paint()
-        ..color = tint.withValues(alpha: 0.3)
+        ..color = rimColor.withValues(alpha: 0.72 + shockSurge * 0.24)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
-    canvas.drawPath(
-      bodyPath,
-      Paint()
-        ..color = tint.withValues(alpha: 0.72)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25,
+        ..strokeWidth = 1.25
+        ..strokeJoin = StrokeJoin.round,
     );
   }
 
-  void _drawAnatomicalRegionHighlight({
+  void _paintLayer2Meridians(
+    {
     required Canvas canvas,
-    required Path bodyPath,
-    required double cx,
-    required double topY,
-    required double unit,
+    required AnatomicalBodyGeometry g,
+    required Color tint,
+    required double avgScale,
+    required int maxLevel,
+    required double pulse,
+    required double selectionDim,
+  }) {
+    final baseAlpha = ((0.16 + avgScale * 0.32) * pulse * selectionDim)
+        .clamp(0.06, 0.58);
+
+    canvas.save();
+    canvas.clipPath(g.bodySilhouette);
+
+    // Tier 1: Primary skeletal & limb meridian channels
+    canvas.drawPath(
+      g.meridianTier1,
+      Paint()
+        ..color = tint.withValues(alpha: baseAlpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0 + avgScale * 0.45
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Tier 2: Secondary geometric branches (emerge clearly from Lv. 3+)
+    final tier2Alpha =
+        (baseAlpha * ((maxLevel >= 3) ? 0.85 : 0.35)).clamp(0.03, 0.45);
+    canvas.drawPath(
+      g.meridianTier2,
+      Paint()
+        ..color = tint.withValues(alpha: tier2Alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Tier 3: High-level fine micro-circuits (emerge at Lv. 8+)
+    if (maxLevel >= 8 || selectionMix > 0.25) {
+      final tier3Alpha = (baseAlpha * 0.65).clamp(0.04, 0.38);
+      canvas.drawPath(
+        g.meridianTier3,
+        Paint()
+          ..color = tint.withValues(alpha: tier3Alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.75,
+      );
+    }
+
+    // Pulsing meridian joint nodes
+    final nodeOuter = Paint()..color = tint.withValues(alpha: baseAlpha * 0.55);
+    final nodeCore = Paint()
+      ..color = Color.lerp(tint, Colors.white, 0.45)!
+          .withValues(alpha: (baseAlpha * 1.25).clamp(0.0, 0.85));
+    for (final node in g.jointNodes) {
+      canvas.drawCircle(node, 2.3 + avgScale * 0.8, nodeOuter);
+      canvas.drawCircle(node, 1.15, nodeCore);
+    }
+
+    canvas.restore();
+  }
+
+  void _paintAttributeZone({
+    required Canvas canvas,
+    required AnatomicalBodyGeometry g,
     required int slot,
     required Color color,
+    required int attrLevel,
     required double intensity,
+    required bool isFocused,
     required double surge,
-    required double breath,
+    required double pulse,
   }) {
-    final boost = (intensity + surge * 0.65).clamp(0.0, 1.5);
-    final pulseFactor = 0.88 + 0.12 * breath;
+    final u = g.unit;
+    final effective = (intensity * pulse).clamp(0.0, 1.4);
+    final showSecondary = attrLevel >= 4 || isFocused;
+    final showHighDetail = attrLevel >= 10 || isFocused;
 
-    Paint bloomPaint(double radius, double alpha) => Paint()
-      ..color = color.withValues(alpha: (alpha * boost * pulseFactor).clamp(0.0, 1.0))
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius);
+    /// Multi-pass luminous vector stroke (bloom -> halo -> crisp white-tinted filament).
+    void drawLuminousPath(
+      Path path, {
+      double baseWidth = 1.25,
+      bool fillSoft = false,
+    }) {
+      if (fillSoft) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color.withValues(
+              alpha: (effective * (isFocused ? 0.26 : 0.09)).clamp(0.0, 0.45),
+            )
+            ..style = PaintingStyle.fill,
+        );
+      }
 
-    Paint linePaint(double width, double alpha) => Paint()
-      ..color = color.withValues(alpha: (alpha * boost).clamp(0.0, 1.0))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+      if (effectsEnabled && (isFocused || attrLevel >= 6)) {
+        final blurR = isFocused ? (5.5 + surge * 5.0) : 3.0;
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color.withValues(
+              alpha: (effective * (isFocused ? 0.55 : 0.24)).clamp(0.0, 0.85),
+            )
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = baseWidth * (isFocused ? 3.4 : 2.2)
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurR),
+        );
+      }
 
-    final u = unit;
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color.withValues(alpha: (effective * 0.92).clamp(0.0, 1.0))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = baseWidth * (isFocused ? 1.25 : 0.95)
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+
+      if (isFocused || attrLevel >= 12) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = Colors.white.withValues(
+              alpha: (effective * (isFocused ? 0.62 : 0.28)).clamp(0.0, 0.9),
+            )
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = baseWidth * 0.48
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
 
     switch (slot) {
       case 0:
-        // STRENGTH -> Shoulders, arms (deltoids/biceps/forearms), pectorals & upper core
+        // STRENGTH: Pectorals, deltoids, arms & abdominal core
         canvas.save();
-        canvas.clipPath(bodyPath);
-
-        // Upper-body muscular radial glows
-        final regions = [
-          Offset(cx - 12.5 * u, topY + 26 * u), // Left shoulder
-          Offset(cx + 12.5 * u, topY + 26 * u), // Right shoulder
-          Offset(cx - 15.8 * u, topY + 37 * u), // Left arm
-          Offset(cx + 15.8 * u, topY + 37 * u), // Right arm
-          Offset(cx, topY + 31 * u), // Chest & core
-          Offset(cx, topY + 41 * u), // Core abs
-        ];
-        for (var i = 0; i < regions.length; i++) {
-          final r = (i < 2 ? 9.5 : (i < 4 ? 8.2 : 10.5)) * u;
-          canvas.drawCircle(
-            regions[i],
-            r,
-            Paint()
-              ..shader = RadialGradient(
-                colors: [
-                  color.withValues(alpha: (0.62 * boost).clamp(0.0, 0.92)),
-                  color.withValues(alpha: (0.18 * boost).clamp(0.0, 0.45)),
-                  Colors.transparent,
-                ],
-              ).createShader(Rect.fromCircle(center: regions[i], radius: r)),
-          );
-        }
-
-        // Crisp muscular energy fibers along arms & pectorals
-        for (final s in [-1.0, 1.0]) {
-          final armFiber = Path()
-            ..moveTo(cx + s * 6.5 * u, topY + 23.5 * u)
-            ..quadraticBezierTo(
-              cx + s * 13.5 * u,
-              topY + 25.5 * u,
-              cx + s * 15.2 * u,
-              topY + 34.5 * u,
-            )
-            ..quadraticBezierTo(
-              cx + s * 17.5 * u,
-              topY + 43.0 * u,
-              cx + s * 19.2 * u,
-              topY + 51.0 * u,
+        canvas.clipPath(g.bodySilhouette);
+        if (isFocused || attrLevel >= 5) {
+          for (final pt in [
+            Offset(g.cx - 12.6 * u, g.topY + 25.5 * u),
+            Offset(g.cx + 12.6 * u, g.topY + 25.5 * u),
+            Offset(g.cx, g.topY + 29.5 * u),
+          ]) {
+            final r = (isFocused ? 11.5 : 8.5) * u;
+            canvas.drawCircle(
+              pt,
+              r,
+              Paint()
+                ..shader = RadialGradient(
+                  colors: [
+                    color.withValues(
+                      alpha: (effective * (isFocused ? 0.34 : 0.14)).clamp(0.0, 0.6),
+                    ),
+                    Colors.transparent,
+                  ],
+                ).createShader(Rect.fromCircle(center: pt, radius: r)),
             );
-          canvas.drawPath(armFiber, linePaint(3.2, 0.38)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
-          canvas.drawPath(armFiber, linePaint(1.5, 0.95));
-
-          // Pectoral contour
-          final pec = Path()
-            ..moveTo(cx + s * 1.2 * u, topY + 26.5 * u)
-            ..quadraticBezierTo(
-              cx + s * 8.2 * u,
-              topY + 26.5 * u,
-              cx + s * 9.5 * u,
-              topY + 31.5 * u,
-            )
-            ..quadraticBezierTo(
-              cx + s * 5.2 * u,
-              topY + 34.0 * u,
-              cx + s * 1.2 * u,
-              topY + 32.5 * u,
-            );
-          canvas.drawPath(pec, linePaint(1.3, 0.85));
+          }
         }
-
-        // Core ab segments
-        for (var row = 0; row < 3; row++) {
-          final y = topY + (36.5 + row * 3.8) * u;
-          canvas.drawLine(
-            Offset(cx - 4.2 * u, y),
-            Offset(cx + 4.2 * u, y),
-            linePaint(1.1, 0.65),
-          );
+        drawLuminousPath(g.strengthPrimary, baseWidth: 1.35, fillSoft: true);
+        if (showSecondary) {
+          drawLuminousPath(g.strengthCoreSegments, baseWidth: 1.05, fillSoft: true);
+        }
+        if (showHighDetail) {
+          drawLuminousPath(g.strengthSecondary, baseWidth: 0.95);
         }
         canvas.restore();
 
       case 1:
-        // INTELLIGENCE -> Brain / head + neural halo
-        final headCenter = Offset(cx, topY + 9.2 * u);
-        canvas.drawCircle(
-          headCenter,
-          13.5 * u,
-          Paint()
-            ..shader = RadialGradient(
-              colors: [
-                color.withValues(alpha: (0.58 * boost).clamp(0.0, 0.9)),
-                color.withValues(alpha: (0.14 * boost).clamp(0.0, 0.35)),
-                Colors.transparent,
-              ],
-            ).createShader(Rect.fromCircle(center: headCenter, radius: 13.5 * u)),
-        );
+        // INTELLIGENCE: Cranial neural network & sharp eye glow
+        final headCenter = Offset(g.cx, g.topY + 8.4 * u);
+        if (isFocused || attrLevel >= 4) {
+          final r = (isFocused ? 12.5 : 8.0) * u;
+          canvas.drawCircle(
+            headCenter,
+            r,
+            Paint()
+              ..shader = RadialGradient(
+                colors: [
+                  color.withValues(
+                    alpha: (effective * (isFocused ? 0.48 : 0.18)).clamp(0.0, 0.72),
+                  ),
+                  Colors.transparent,
+                ],
+              ).createShader(Rect.fromCircle(center: headCenter, radius: r)),
+          );
+        }
 
         canvas.save();
-        canvas.clipPath(bodyPath);
-        // Illuminated cranium core
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(cx, topY + 8.5 * u),
-            width: 10.5 * u,
-            height: 8.6 * u,
-          ),
-          bloomPaint(5, 0.65),
-        );
-        // Dual brain hemisphere neural arcs
-        for (final s in [-1.0, 1.0]) {
-          final hemi = Path()
-            ..moveTo(cx + s * 0.6 * u, topY + 5.6 * u)
-            ..cubicTo(
-              cx + s * 4.4 * u, topY + 5.2 * u,
-              cx + s * 4.6 * u, topY + 10.4 * u,
-              cx + s * 0.8 * u, topY + 11.2 * u,
-            );
-          canvas.drawPath(hemi, linePaint(1.4, 0.95));
+        canvas.clipPath(g.bodySilhouette);
+        drawLuminousPath(g.intelligenceLattice, baseWidth: 1.15);
+        for (final syn in g.intelligenceSynapses) {
+          canvas.drawCircle(
+            syn,
+            isFocused ? 1.8 : 1.2,
+            Paint()
+              ..color = Color.lerp(color, Colors.white, isFocused ? 0.55 : 0.2)!
+                  .withValues(alpha: (effective * 0.95).clamp(0.0, 1.0)),
+          );
         }
         canvas.restore();
 
-        // Subtle neural halo ring & synaptic nodes orbiting crown
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(cx, topY + 5.2 * u),
-            width: 18 * u,
-            height: 4.5 * u,
-          ),
-          linePaint(1.3, 0.72),
-        );
-        for (var i = 0; i < 4; i++) {
-          final a = pulse * math.pi * 2 + i * (math.pi / 2);
-          final node = Offset(
-            cx + 9 * u * math.cos(a),
-            topY + 5.2 * u + 2.25 * u * math.sin(a),
-          );
-          canvas.drawCircle(
-            node,
-            2.1,
-            Paint()..color = color.withValues(alpha: (0.9 * boost).clamp(0.0, 1.0)),
+        // Subtle glowing hunter eyes (always faintly alive, radiant when focused)
+        final eyeAlpha = (isFocused ? 0.98 : (0.42 + effective * 0.45)).clamp(0.0, 1.0);
+        if (effectsEnabled) {
+          final eyeGlow = Paint()
+            ..color = color.withValues(alpha: eyeAlpha * 0.65)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, isFocused ? 4.5 : 2.5);
+          canvas.drawPath(g.leftEyePath, eyeGlow);
+          canvas.drawPath(g.rightEyePath, eyeGlow);
+        }
+        final eyeCore = Paint()
+          ..color = Color.lerp(color, Colors.white, isFocused ? 0.68 : 0.35)!
+              .withValues(alpha: eyeAlpha);
+        canvas.drawPath(g.leftEyePath, eyeCore);
+        canvas.drawPath(g.rightEyePath, eyeCore);
+
+        if (showHighDetail) {
+          drawLuminousPath(g.intelligenceSecondary, baseWidth: 0.9);
+          // Delicate crown neural orbit ring
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(g.cx, g.topY + 4.4 * u),
+              width: 15.5 * u,
+              height: 3.6 * u,
+            ),
+            Paint()
+              ..color = color.withValues(
+                alpha: (effective * (isFocused ? 0.65 : 0.22)).clamp(0.0, 0.8),
+              )
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0,
           );
         }
 
       case 2:
-        // DISCIPLINE -> Spine / central skeletal frame
-        final spineTop = Offset(cx, topY + 17.5 * u);
-        final spineBottom = Offset(cx, topY + 53.5 * u);
-
-        // Soft vertical energy aura along the spine
-        canvas.drawLine(
-          spineTop,
-          spineBottom,
-          Paint()
-            ..color = color.withValues(alpha: (0.48 * boost).clamp(0.0, 0.9))
-            ..strokeWidth = 9.0 * u * 0.35
-            ..strokeCap = StrokeCap.round
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
-        );
-
-        // Crisp central spinal column
-        canvas.drawLine(spineTop, spineBottom, linePaint(2.0, 0.95));
-
-        // Glowing vertebrae diamonds
-        for (var i = 0; i < 8; i++) {
-          final vy = topY + (20.0 + i * 4.4) * u;
-          final w = (i == 1 || i == 2 ? 2.4 : 1.9) * u;
-          final diamond = Path()
-            ..moveTo(cx, vy - 1.4 * u)
-            ..lineTo(cx + w, vy)
-            ..lineTo(cx, vy + 1.4 * u)
-            ..lineTo(cx - w, vy)
-            ..close();
-          canvas.drawPath(
-            diamond,
-            Paint()
-              ..color = color.withValues(alpha: (0.85 * boost).clamp(0.0, 1.0)),
-          );
-        }
-
-        // Shoulder & pelvic structural frame cross-bars
-        canvas.drawLine(
-          Offset(cx - 11.5 * u, topY + 23.0 * u),
-          Offset(cx + 11.5 * u, topY + 23.0 * u),
-          linePaint(1.6, 0.85),
-        );
-        final pelvis = Path()
-          ..moveTo(cx - 8.2 * u, topY + 49.5 * u)
-          ..lineTo(cx, topY + 53.8 * u)
-          ..lineTo(cx + 8.2 * u, topY + 49.5 * u);
-        canvas.drawPath(pelvis, linePaint(1.6, 0.85));
-
-      case 3:
-        // SOUL -> Chest / heart core resonance
-        final coreCenter = Offset(cx, topY + 30.8 * u);
-        final coreRadius = 15.0 * u;
-
-        canvas.drawCircle(
-          coreCenter,
-          coreRadius,
-          Paint()
-            ..shader = RadialGradient(
-              colors: [
-                color.withValues(alpha: (0.72 * boost).clamp(0.0, 0.95)),
-                color.withValues(alpha: (0.24 * boost).clamp(0.0, 0.5)),
-                Colors.transparent,
-              ],
-            ).createShader(Rect.fromCircle(center: coreCenter, radius: coreRadius)),
-        );
-
-        // Inner radiant spirit diamond + concentric pulse rings
-        final ringR = (5.4 + 0.7 * breath) * u;
-        canvas.drawCircle(coreCenter, ringR, linePaint(1.4, 0.85));
-        canvas.drawCircle(coreCenter, ringR * 1.55, linePaint(1.0, 0.45));
-
-        final crystal = Path()
-          ..moveTo(coreCenter.dx, coreCenter.dy - 4.4 * u)
-          ..lineTo(coreCenter.dx + 3.2 * u, coreCenter.dy)
-          ..lineTo(coreCenter.dx, coreCenter.dy + 5.0 * u)
-          ..lineTo(coreCenter.dx - 3.2 * u, coreCenter.dy)
-          ..close();
-        canvas.drawPath(crystal, bloomPaint(6, 0.85));
-        canvas.drawPath(
-          crystal,
-          Paint()
-            ..color = Colors.white.withValues(alpha: (0.85 * boost).clamp(0.0, 1.0)),
-        );
-
-      default:
-        // 5TH ATTRIBUTE (ACHIEVEMENT) -> Legs / stride + kinetic outer aura shell
+        // DISCIPLINE: Spinal column, central posture axis & structural frame
         canvas.save();
-        canvas.clipPath(bodyPath);
-        for (final s in [-1.0, 1.0]) {
-          final thighCenter = Offset(cx + s * 6.8 * u, topY + 66 * u);
-          final calfCenter = Offset(cx + s * 7.4 * u, topY + 84 * u);
-          for (final pt in [thighCenter, calfCenter]) {
-            canvas.drawCircle(
-              pt,
-              10.5 * u,
-              Paint()
-                ..shader = RadialGradient(
-                  colors: [
-                    color.withValues(alpha: (0.62 * boost).clamp(0.0, 0.92)),
-                    color.withValues(alpha: (0.18 * boost).clamp(0.0, 0.42)),
-                    Colors.transparent,
-                  ],
-                ).createShader(Rect.fromCircle(center: pt, radius: 10.5 * u)),
-            );
-          }
-
-          final legEnergy = Path()
-            ..moveTo(cx + s * 6.2 * u, topY + 54 * u)
-            ..quadraticBezierTo(
-              cx + s * 8.2 * u,
-              topY + 66 * u,
-              cx + s * 7.2 * u,
-              topY + 75 * u,
-            )
-            ..quadraticBezierTo(
-              cx + s * 8.4 * u,
-              topY + 85 * u,
-              cx + s * 7.5 * u,
-              topY + 97 * u,
-            );
-          canvas.drawPath(legEnergy, linePaint(3.0, 0.4)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
-          canvas.drawPath(legEnergy, linePaint(1.5, 0.95));
+        canvas.clipPath(g.bodySilhouette);
+        drawLuminousPath(g.disciplineAxis, baseWidth: 1.6);
+        if (showSecondary) {
+          drawLuminousPath(g.disciplineFrame, baseWidth: 1.15);
+        }
+        for (final vert in g.disciplineVertebrae) {
+          drawLuminousPath(vert, baseWidth: 0.95, fillSoft: true);
         }
         canvas.restore();
 
-        // Luminous outer aura outline enveloping the entire character
-        canvas.drawPath(
-          bodyPath,
+      case 3:
+        // SOUL: Central chest/heart core reactor & radiating inner spirit channels
+        final coreCenter = g.soulCoreCenter;
+        final haloR = (isFocused ? 14.5 : 9.5) * u;
+        canvas.drawCircle(
+          coreCenter,
+          haloR,
           Paint()
-            ..color = color.withValues(alpha: (0.52 * boost * pulseFactor).clamp(0.0, 0.9))
+            ..shader = RadialGradient(
+              colors: [
+                color.withValues(
+                  alpha: (effective * (isFocused ? 0.56 : 0.24)).clamp(0.0, 0.85),
+                ),
+                color.withValues(
+                  alpha: (effective * (isFocused ? 0.18 : 0.06)).clamp(0.0, 0.35),
+                ),
+                Colors.transparent,
+              ],
+            ).createShader(Rect.fromCircle(center: coreCenter, radius: haloR)),
+        );
+
+        canvas.save();
+        canvas.clipPath(g.bodySilhouette);
+        drawLuminousPath(g.soulChannelsPrimary, baseWidth: 1.15);
+        if (showHighDetail) {
+          drawLuminousPath(g.soulChannelsSecondary, baseWidth: 0.9);
+        }
+        canvas.restore();
+
+        // Concentric reactor rings & crystalline heart diamond
+        final ringR = (4.6 + 0.45 * (pulse - 0.86) * 5) * u;
+        canvas.drawCircle(
+          coreCenter,
+          ringR,
+          Paint()
+            ..color = color.withValues(alpha: (effective * 0.8).clamp(0.0, 0.95))
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 5.5
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+            ..strokeWidth = isFocused ? 1.35 : 0.9,
         );
-        canvas.drawPath(
-          bodyPath,
-          linePaint(1.6, 0.88),
-        );
+        if (showSecondary) {
+          canvas.drawCircle(
+            coreCenter,
+            ringR * 1.55,
+            Paint()
+              ..color = color.withValues(alpha: (effective * 0.42).clamp(0.0, 0.65))
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.85,
+          );
+        }
+        drawLuminousPath(g.soulCoreDiamond, baseWidth: 1.3, fillSoft: true);
+        if (isFocused) {
+          canvas.drawCircle(
+            coreCenter,
+            1.7 * u,
+            Paint()..color = Colors.white.withValues(alpha: 0.9),
+          );
+        }
+
+      default:
+        // 5TH ATTRIBUTE: Quadriceps, calves & lower-body kinetic lines
+        canvas.save();
+        canvas.clipPath(g.bodySilhouette);
+        if (isFocused || attrLevel >= 5) {
+          for (final s in [-1.0, 1.0]) {
+            for (final y in [63.0, 83.0]) {
+              final pt = Offset(g.cx + s * 7.4 * u, g.topY + y * u);
+              final r = (isFocused ? 10.5 : 7.5) * u;
+              canvas.drawCircle(
+                pt,
+                r,
+                Paint()
+                  ..shader = RadialGradient(
+                    colors: [
+                      color.withValues(
+                        alpha: (effective * (isFocused ? 0.36 : 0.14)).clamp(0.0, 0.62),
+                      ),
+                      Colors.transparent,
+                    ],
+                  ).createShader(Rect.fromCircle(center: pt, radius: r)),
+              );
+            }
+          }
+        }
+        drawLuminousPath(g.lowerBodyPrimary, baseWidth: 1.3, fillSoft: true);
+        if (showSecondary) {
+          drawLuminousPath(g.lowerBodySecondary, baseWidth: 1.0);
+        }
+        for (final jt in g.lowerBodyJoints) {
+          canvas.drawCircle(
+            jt,
+            isFocused ? 2.4 : 1.5,
+            Paint()
+              ..color = Color.lerp(color, Colors.white, isFocused ? 0.5 : 0.2)!
+                  .withValues(alpha: (effective * 0.9).clamp(0.0, 1.0)),
+          );
+        }
+        canvas.restore();
+
+        // Outer kinetic aura rim glow when focused
+        if (isFocused) {
+          drawLuminousPath(g.bodySilhouette, baseWidth: 1.35);
+        }
     }
   }
 
-  Offset _focalPointForSlot(double cx, double topY, double u, int slot) {
-    return switch (slot) {
-      0 => Offset(cx, topY + 31 * u), // Strength: upper torso / arms
-      1 => Offset(cx, topY + 9 * u), // Intelligence: head / brain
-      2 => Offset(cx, topY + 35 * u), // Discipline: spine center
-      3 => Offset(cx, topY + 31 * u), // Soul: chest core
-      _ => Offset(cx, topY + 72 * u), // 5th: legs / stride
-    };
-  }
-
-  void _drawCompletionShockwave({
+  /// Renders a bright energy surge racing along cached meridian [PathMetric]s
+  /// straight into the completed attribute's anatomical zone, followed by
+  /// expanding radial shockwave rings.
+  void _paintMeridianShockwave({
     required Canvas canvas,
-    required double cx,
-    required double topY,
-    required double baseY,
-    required double unit,
+    required AnatomicalBodyGeometry g,
     required int slot,
     required Color color,
     required double progress,
     required double surge,
+    required double u,
   }) {
-    final focal = _focalPointForSlot(cx, topY, unit, slot);
+    // Phase 1: Meridian traveling energy comet (0.0 -> 0.52)
+    final metrics = g.shockwaveMetricsBySlot[slot] ?? const [];
+    if (progress < 0.62 && metrics.isNotEmpty) {
+      final travelT = Curves.easeOutQuart.transform((progress / 0.55).clamp(0.0, 1.0));
+      final fadeOut = progress > 0.40
+          ? (1.0 - ((progress - 0.40) / 0.22)).clamp(0.0, 1.0)
+          : 1.0;
 
-    // Primary expanding radial shockwave ring
-    final ring1Progress = Curves.easeOutCubic.transform(progress);
-    final ring1Radius = unit * (6 + ring1Progress * 46);
-    final ring1Alpha = ((1.0 - ring1Progress) * 0.92).clamp(0.0, 1.0);
-
-    canvas.drawCircle(
-      focal,
-      ring1Radius,
-      Paint()
-        ..color = color.withValues(alpha: ring1Alpha * 0.45)
+      final glowPaint = Paint()
+        ..color = color.withValues(alpha: 0.72 * fadeOut)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 7.0 * (1.0 - ring1Progress * 0.6)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
-    canvas.drawCircle(
-      focal,
-      ring1Radius,
-      Paint()
-        ..color = Colors.white.withValues(alpha: ring1Alpha * 0.85)
+        ..strokeWidth = 6.5
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+      final corePaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.95 * fadeOut)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0 * (1.0 - ring1Progress * 0.5),
-    );
+        ..strokeWidth = 2.1
+        ..strokeCap = StrokeCap.round;
 
-    // Secondary delayed echo ring
-    if (progress > 0.16) {
-      final ring2Progress =
-          Curves.easeOutCubic.transform(((progress - 0.16) / 0.84).clamp(0.0, 1.0));
-      final ring2Radius = unit * (4 + ring2Progress * 36);
-      final ring2Alpha = ((1.0 - ring2Progress) * 0.72).clamp(0.0, 1.0);
+      for (final metric in metrics) {
+        final len = metric.length;
+        if (len <= 0) continue;
+        final head = len * travelT;
+        final tail = (head - len * 0.34).clamp(0.0, head);
+        final segment = metric.extractPath(tail, head);
+        if (effectsEnabled) {
+          canvas.drawPath(segment, glowPaint);
+        }
+        canvas.drawPath(segment, corePaint);
+      }
+    }
+
+    // Phase 2: Expanding concentric radial shockwave rings from zone focal point
+    final focal = g.focalPointsBySlot[slot] ?? g.soulCoreCenter;
+    final ring1T = Curves.easeOutCubic.transform(progress);
+    final ring1R = u * (5 + ring1T * 42);
+    final ring1Alpha = ((1.0 - ring1T) * 0.92).clamp(0.0, 1.0);
+
+    if (effectsEnabled) {
       canvas.drawCircle(
         focal,
-        ring2Radius,
+        ring1R,
+        Paint()
+          ..color = color.withValues(alpha: ring1Alpha * 0.48)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6.5 * (1.0 - ring1T * 0.55)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.5),
+      );
+    }
+    canvas.drawCircle(
+      focal,
+      ring1R,
+      Paint()
+        ..color = Colors.white.withValues(alpha: ring1Alpha * 0.88)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.9 * (1.0 - ring1T * 0.45),
+    );
+
+    if (progress > 0.16) {
+      final ring2T = Curves.easeOutCubic
+          .transform(((progress - 0.16) / 0.84).clamp(0.0, 1.0));
+      final ring2R = u * (4 + ring2T * 34);
+      final ring2Alpha = ((1.0 - ring2T) * 0.72).clamp(0.0, 1.0);
+      canvas.drawCircle(
+        focal,
+        ring2R,
         Paint()
           ..color = color.withValues(alpha: ring2Alpha)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8,
+          ..strokeWidth = 1.6,
       );
     }
 
-    // Core flash bloom at the illuminated region
+    // Radiant core flash bloom
+    final flashR = u * (12 + surge * 9);
     canvas.drawCircle(
       focal,
-      unit * (14 + surge * 8),
+      flashR,
       Paint()
         ..shader = RadialGradient(
           colors: [
-            Colors.white.withValues(alpha: surge * 0.42),
-            color.withValues(alpha: surge * 0.5),
+            Colors.white.withValues(alpha: surge * 0.45),
+            color.withValues(alpha: surge * 0.52),
             Colors.transparent,
           ],
-        ).createShader(
-          Rect.fromCircle(center: focal, radius: unit * (14 + surge * 8)),
-        ),
+        ).createShader(Rect.fromCircle(center: focal, radius: flashR)),
     );
-
-    // Upward energy surge streaks around the silhouette
-    final streakPaint = Paint()
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 1.8;
-    for (var i = 0; i < 6; i++) {
-      final offsetRatio = (i - 2.5) / 2.5; // -1 .. +1
-      final x = cx + offsetRatio * unit * 22;
-      final startY = baseY - (progress * unit * 78) - (i % 3) * unit * 6;
-      final len = unit * (10 + surge * 8);
-      streakPaint.color = color.withValues(alpha: (surge * 0.68).clamp(0.0, 1.0));
-      canvas.drawLine(
-        Offset(x, startY),
-        Offset(x, startY - len),
-        streakPaint,
-      );
-    }
   }
 
   @override
-  bool shouldRepaint(covariant _AnatomicalCharacterPainter oldDelegate) {
-    return oldDelegate.pulse != pulse ||
+  bool shouldRepaint(covariant _AnatomicalFigurePainter oldDelegate) {
+    return oldDelegate.cycle != cycle ||
         oldDelegate.aura.id != aura.id ||
-        oldDelegate.highlightedSlot != highlightedSlot ||
-        oldDelegate.highlightColor != highlightColor ||
-        oldDelegate.highlightIntensity != highlightIntensity ||
-        oldDelegate.shockwaveSlot != shockwaveSlot ||
-        oldDelegate.shockwaveColor != shockwaveColor ||
+        oldDelegate.geometry != geometry ||
+        oldDelegate.selectedSlot != selectedSlot ||
+        oldDelegate.selectedColor != selectedColor ||
+        oldDelegate.selectionMix != selectionMix ||
         oldDelegate.shockwaveProgress != shockwaveProgress ||
-        oldDelegate.effectsEnabled != effectsEnabled;
+        oldDelegate.effectsEnabled != effectsEnabled ||
+        oldDelegate.slotAttributes != slotAttributes;
   }
 }

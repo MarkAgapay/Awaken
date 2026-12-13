@@ -8,11 +8,14 @@ import 'package:project_awakening/core/widgets/system_notification_banner.dart';
 import 'package:project_awakening/core/widgets/xp_burst_overlay.dart';
 import 'package:project_awakening/data/models/activity.dart';
 import 'package:project_awakening/data/models/app_snapshot.dart';
+import 'package:project_awakening/data/models/aura_style.dart';
 import 'package:project_awakening/data/models/character_attribute.dart';
 import 'package:project_awakening/data/models/system_settings.dart';
 import 'package:project_awakening/data/repositories/app_data_repository.dart';
 import 'package:project_awakening/domain/services/local_notification_service.dart';
 import 'package:project_awakening/domain/services/system_feedback_service.dart';
+import 'package:project_awakening/features/character/widgets/anatomical_avatar_stage.dart';
+import 'package:project_awakening/features/character/widgets/anatomical_body_geometry.dart';
 import 'package:project_awakening/features/tasks/widgets/activity_card.dart';
 import 'package:project_awakening/state/app_controller.dart';
 
@@ -61,6 +64,61 @@ class _NoOpFeedbackService extends SystemFeedbackService {
 }
 
 void main() {
+  test('AnatomicalBodyGeometry builds symmetrical cached geometry and shockwave metrics for all 5 slots', () {
+    final geom = AnatomicalBodyGeometry.forSize(const Size(240, 428));
+    expect(geom.bodySilhouette.getBounds().width, greaterThan(60));
+    expect(geom.bodySilhouette.getBounds().height, greaterThan(250));
+    expect(geom.jointNodes.length, greaterThanOrEqualTo(15));
+    expect(geom.disciplineVertebrae.length, 9);
+    for (var slot = 0; slot < 5; slot++) {
+      expect(geom.shockwaveMetricsBySlot[slot], isNotEmpty);
+      expect(geom.focalPointsBySlot[slot], isNotNull);
+    }
+  });
+
+  testWidgets(
+    'AnatomicalAvatarStage renders all 5 level-scaled highlight zones, breathing loop, particles, and meridian shockwave cleanly',
+    (tester) async {
+      final now = DateTime(2026, 1, 1);
+      final highAttrs = CharacterAttribute.defaults(now: now)
+          .asMap()
+          .entries
+          .map((e) => e.value.copyWith(level: 2 + e.key * 7))
+          .toList();
+      final sovereignAura = AuraStyle.catalog(initialUnlockTime: now).last;
+
+      for (var i = 0; i < highAttrs.length; i++) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                height: 600,
+                child: AnatomicalAvatarStage(
+                  activeAura: sovereignAura,
+                  characterLevel: 50,
+                  attributes: highAttrs,
+                  selectedAttribute: highAttrs[i],
+                  shockwaveTrigger: i + 1,
+                  shockwaveColor: highAttrs[i].color,
+                  shockwaveSlot: i,
+                  settings: const SystemSettings(
+                    visualEffectsEnabled: true,
+                    reducedMotion: false,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
   test('AppSnapshot.fromJson cleanly migrates legacy v7 data to schema v8', () {
     final legacyJson = {
       'schemaVersion': 7,
