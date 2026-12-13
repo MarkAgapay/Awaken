@@ -16,7 +16,7 @@ import '../../../state/app_scope.dart';
 ///   selected by default), `Tasks (count)` button, and quick Add Task button.
 /// - **Phase 2 (Task Selection Drawer):** Translucent holographic System drawer.
 ///   In `+` (Reward) mode, displays completion checkboxes on the left; switching
-///   to `−` (Penalty) mode transitions directly to this task list with crimson
+///   to `−` (Penalty) mode transitions directly to this task list with hazard
 ///   minus (`−`) indicators replacing the left checkboxes so specific tasks can
 ///   be penalized.
 class AttributeTaskOverlay extends StatefulWidget {
@@ -93,7 +93,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
   Widget _buildStage1Pill(BuildContext context) {
     final controller = AppScope.of(context);
     final attr = widget.attribute;
-    final accent = widget.isPenaltyMode ? AppColors.danger : attr.color;
+    final accent = widget.isPenaltyMode ? AppColors.penalty : attr.color;
     final activeTasks = controller.activeActivitiesForAttribute(attr.id);
     final progress = controller.progression.attributeProgressRatio(attr);
     final xpToNext = controller.progression.attributeXpToNextLevel(attr.level);
@@ -223,7 +223,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                             style: AppTypography.caption.copyWith(
                               fontSize: 9.5,
                               color: attr.isFatigued
-                                  ? AppColors.danger
+                                  ? AppColors.penalty
                                   : AppColors.textSecondary,
                               fontWeight: attr.isFatigued
                                   ? FontWeight.w700
@@ -300,7 +300,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
     final controller = AppScope.of(context);
     final attr = widget.attribute;
     final penaltyMode = widget.isPenaltyMode;
-    final accent = penaltyMode ? AppColors.danger : attr.color;
+    final accent = penaltyMode ? AppColors.penalty : attr.color;
     final activeTasks = controller.activeActivitiesForAttribute(attr.id);
     final completedTasks = controller.completedActivitiesForAttribute(attr.id);
     final progress = controller.progression.attributeProgressRatio(attr);
@@ -414,12 +414,12 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                                 vertical: 1,
                                               ),
                                               decoration: BoxDecoration(
-                                                color: AppColors.danger
+                                                color: AppColors.penalty
                                                     .withValues(alpha: 0.16),
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                                 border: Border.all(
-                                                  color: AppColors.danger
+                                                  color: AppColors.penalty
                                                       .withValues(alpha: 0.55),
                                                 ),
                                               ),
@@ -428,7 +428,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                                 style: AppTypography.caption
                                                     .copyWith(
                                                   fontSize: 8.2,
-                                                  color: AppColors.danger,
+                                                  color: AppColors.penalty,
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
@@ -525,13 +525,13 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.danger.withValues(alpha: 0.14),
+                            color: AppColors.penalty.withValues(alpha: 0.14),
                             border: Border(
                               top: BorderSide(
-                                color: AppColors.danger.withValues(alpha: 0.3),
+                                color: AppColors.penalty.withValues(alpha: 0.34),
                               ),
                               bottom: BorderSide(
-                                color: AppColors.danger.withValues(alpha: 0.3),
+                                color: AppColors.penalty.withValues(alpha: 0.34),
                               ),
                             ),
                           ),
@@ -540,7 +540,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                               const Icon(
                                 Icons.warning_amber_rounded,
                                 size: 14,
-                                color: AppColors.danger,
+                                color: AppColors.penalty,
                               ),
                               const SizedBox(width: 6),
                               Expanded(
@@ -552,7 +552,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.caption.copyWith(
                                     fontSize: 10,
-                                    color: AppColors.danger,
+                                    color: AppColors.penalty,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -572,7 +572,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                   'Direct Penalty',
                                   style: TextStyle(
                                     fontSize: 10.5,
-                                    color: AppColors.danger,
+                                    color: AppColors.penalty,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -758,7 +758,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
             icon: Icon(
               penaltyMode ? Icons.remove_rounded : Icons.add_rounded,
               size: 17,
-              color: penaltyMode ? AppColors.danger : null,
+              color: penaltyMode ? AppColors.penalty : null,
             ),
             label: Text(
               penaltyMode
@@ -801,7 +801,7 @@ class _ModeTogglePill extends StatelessWidget {
         color: AppColors.abyss.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: (isPenaltyMode ? AppColors.danger : rewardAccent)
+          color: (isPenaltyMode ? AppColors.penalty : rewardAccent)
               .withValues(alpha: 0.48),
         ),
       ),
@@ -844,7 +844,7 @@ class _ModeTogglePill extends StatelessWidget {
           // '−' Penalty Mode (transitions to Phase 2 with minus indicators)
           Material(
             color: isPenaltyMode
-                ? AppColors.danger.withValues(alpha: 0.28)
+                ? AppColors.penalty.withValues(alpha: 0.28)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(7.5),
             child: InkWell(
@@ -860,7 +860,7 @@ class _ModeTogglePill extends StatelessWidget {
                     borderRadius: BorderRadius.circular(7.5),
                     border: Border.all(
                       color: isPenaltyMode
-                          ? AppColors.danger.withValues(alpha: 0.9)
+                          ? AppColors.penalty.withValues(alpha: 0.92)
                           : Colors.transparent,
                     ),
                   ),
@@ -868,8 +868,8 @@ class _ModeTogglePill extends StatelessWidget {
                     Icons.remove_rounded,
                     size: compact ? 16 : 18,
                     color: isPenaltyMode
-                        ? AppColors.danger
-                        : AppColors.danger.withValues(alpha: 0.65),
+                        ? AppColors.penalty
+                        : AppColors.penalty.withValues(alpha: 0.72),
                   ),
                 ),
               ),
@@ -921,7 +921,7 @@ class _DrawerTaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = isPenaltyMode ? AppColors.danger : attribute.color;
+    final accent = isPenaltyMode ? AppColors.penalty : attribute.color;
     final isCompletedTask = activity.isCompleted;
     final isLockedDone = !isPenaltyMode && (isCompletedTask || isDoneTodayOnce);
     final rule = activity.trackingRule;
@@ -949,7 +949,7 @@ class _DrawerTaskTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
       decoration: BoxDecoration(
         color: isPenaltyMode
-            ? AppColors.danger.withValues(alpha: 0.08)
+            ? AppColors.penalty.withValues(alpha: 0.08)
             : AppColors.abyss.withValues(alpha: isLockedDone ? 0.45 : 0.72),
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
@@ -992,14 +992,14 @@ class _DrawerTaskTile extends StatelessWidget {
                     height: 28,
                     decoration: BoxDecoration(
                       color: isPenaltyMode
-                          ? AppColors.danger.withValues(alpha: 0.18)
+                          ? AppColors.penalty.withValues(alpha: 0.18)
                           : (isLockedDone
                               ? AppColors.success.withValues(alpha: 0.2)
                               : attribute.color.withValues(alpha: 0.14)),
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(
                         color: isPenaltyMode
-                            ? AppColors.danger
+                            ? AppColors.penalty
                             : (isLockedDone
                                 ? AppColors.success
                                 : attribute.color.withValues(alpha: 0.8)),
@@ -1016,7 +1016,7 @@ class _DrawerTaskTile extends StatelessWidget {
                                   : Icons.check_rounded)),
                       size: 16,
                       color: isPenaltyMode
-                          ? AppColors.danger
+                          ? AppColors.penalty
                           : (isLockedDone
                               ? AppColors.success
                               : attribute.color.withValues(alpha: 0.85)),
@@ -1061,7 +1061,7 @@ class _DrawerTaskTile extends StatelessWidget {
                             style: AppTypography.statValue.copyWith(
                               fontSize: 10.5,
                               color: isPenaltyMode
-                                  ? AppColors.danger
+                                  ? AppColors.penalty
                                   : AppColors.cyan,
                             ),
                           ),
@@ -1192,7 +1192,7 @@ class _DrawerTaskTile extends StatelessWidget {
                           const Icon(
                             Icons.remove_circle_outline_rounded,
                             size: 17,
-                            color: AppColors.danger,
+                            color: AppColors.penalty,
                           ),
                           const SizedBox(width: 10),
                           Flexible(

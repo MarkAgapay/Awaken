@@ -308,13 +308,35 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                             ),
                           ),
                         ),
-                        Text(
-                          unlocked ? 'UNLOCKED' : 'LOCKED',
-                          style: AppTypography.caption.copyWith(
-                            fontSize: 9.2,
-                            letterSpacing: 0.9,
-                            fontWeight: FontWeight.w700,
-                            color: unlocked ? pathColor : AppColors.textMuted,
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (unlocked
+                                    ? item.rarity.color
+                                    : AppColors.textMuted)
+                                .withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: (unlocked
+                                      ? item.rarity.color
+                                      : AppColors.textMuted)
+                                  .withValues(alpha: unlocked ? 0.55 : 0.25),
+                            ),
+                          ),
+                          child: Text(
+                            item.rarity.label,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 8.5,
+                              letterSpacing: 0.6,
+                              fontWeight: FontWeight.w800,
+                              color: unlocked
+                                  ? item.rarity.color
+                                  : AppColors.textMuted,
+                            ),
                           ),
                         ),
                       ],
@@ -345,22 +367,38 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     final activeTitle = controller.character.activeTitle;
     final unlocked = controller.unlockedTitles;
 
-    final allTitles =
-        <({String title, bool isUnlocked, String source, String category})>[
+    final allTitles = <({
+      String title,
+      bool isUnlocked,
+      String source,
+      String unlockCondition,
+      String category,
+      TitleRarity rarity,
+    })>[
       (
         title: 'The Awakened',
         isUnlocked: true,
         source: 'Default Designation',
+        unlockCondition: 'Granted upon Awakening',
         category: 'general',
+        rarity: TitleRarity.starter,
       ),
       for (final ach in controller.achievements)
         (
           title: ach.rewardTitle,
           isUnlocked: unlocked.contains(ach.rewardTitle),
-          source: 'Achievement: ${ach.title}',
+          source: ach.title,
+          unlockCondition: ach.description,
           category: ach.category,
+          rarity: ach.rarity,
         ),
-    ].where((entry) => _matchesCategory(entry.category)).toList();
+    ].where((entry) => _matchesCategory(entry.category)).toList()
+      ..sort((a, b) {
+        if (a.title == activeTitle) return -1;
+        if (b.title == activeTitle) return 1;
+        if (a.isUnlocked != b.isUnlocked) return a.isUnlocked ? -1 : 1;
+        return b.rarity.rankOrder.compareTo(a.rarity.rankOrder);
+      });
 
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
@@ -369,19 +407,54 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
       itemBuilder: (context, index) {
         final entry = allTitles[index];
         final isEquipped = entry.title == activeTitle;
+        final tierColor = entry.rarity.color;
+        final accent = entry.isUnlocked ? tierColor : AppColors.textMuted;
 
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
-            color: AppColors.surfaceRpg.withValues(
-              alpha: entry.isUnlocked ? 0.94 : 0.55,
-            ),
+            gradient: entry.isUnlocked && entry.rarity.rankOrder >= 2
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      tierColor.withValues(
+                        alpha: entry.rarity == TitleRarity.sovereign
+                            ? 0.14
+                            : 0.09,
+                      ),
+                      AppColors.surfaceRpg.withValues(alpha: 0.94),
+                    ],
+                  )
+                : null,
+            color: entry.isUnlocked && entry.rarity.rankOrder >= 2
+                ? null
+                : AppColors.surfaceRpg.withValues(
+                    alpha: entry.isUnlocked ? 0.94 : 0.55,
+                  ),
             borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: isEquipped
-                  ? AppColors.cyan.withValues(alpha: 0.78)
-                  : AppColors.borderSubtle,
+                  ? tierColor.withValues(alpha: 0.9)
+                  : entry.isUnlocked
+                      ? tierColor.withValues(
+                          alpha: entry.rarity == TitleRarity.starter
+                              ? 0.3
+                              : 0.55,
+                        )
+                      : AppColors.borderSubtle,
+              width: isEquipped ? 1.3 : 1.0,
             ),
+            boxShadow: entry.isUnlocked &&
+                    entry.rarity == TitleRarity.sovereign
+                ? [
+                    BoxShadow(
+                      color: tierColor.withValues(alpha: 0.16),
+                      blurRadius: 12,
+                      spreadRadius: -3,
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             children: [
@@ -389,30 +462,64 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                 isEquipped
                     ? Icons.verified_rounded
                     : (entry.isUnlocked
-                        ? Icons.workspace_premium_rounded
+                        ? entry.rarity.badgeIcon
                         : Icons.lock_outline_rounded),
                 size: 20,
-                color: isEquipped
-                    ? AppColors.cyan
-                    : (entry.isUnlocked
-                        ? AppColors.iceBlue
-                        : AppColors.textMuted),
+                color: accent,
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      entry.title,
-                      style: AppTypography.titleSmall.copyWith(
-                        color: entry.isUnlocked
-                            ? AppColors.textPrimary
-                            : AppColors.textMuted,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            entry.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.titleSmall.copyWith(
+                              color: entry.isUnlocked
+                                  ? AppColors.textPrimary
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5.5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: accent.withValues(
+                                alpha: entry.isUnlocked ? 0.55 : 0.25,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            entry.rarity.label,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 8.5,
+                              letterSpacing: 0.6,
+                              fontWeight: FontWeight.w800,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
-                    Text(entry.source, style: AppTypography.caption),
+                    Text(
+                      '${entry.source} · ${entry.unlockCondition}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.caption,
+                    ),
                   ],
                 ),
               ),
@@ -424,13 +531,13 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.cyan.withValues(alpha: 0.16),
+                          color: tierColor.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           'ACTIVE',
                           style: AppTypography.caption.copyWith(
-                            color: AppColors.cyan,
+                            color: tierColor,
                             fontWeight: FontWeight.w700,
                             fontSize: 10,
                           ),

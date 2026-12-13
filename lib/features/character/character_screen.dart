@@ -368,7 +368,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                               character.profileImageBase64,
                                           accentColor:
                                               controller.isAuraFractured
-                                                  ? AppColors.danger
+                                                  ? AppColors.penalty
                                                   : auraColor,
                                           size: 42,
                                         ),
@@ -468,7 +468,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                     GlowProgressBar(
                                       progress: charProgress,
                                       color: controller.isAuraFractured
-                                          ? AppColors.danger
+                                          ? AppColors.penalty
                                           : auraColor,
                                       height: 3.5,
                                       showGlow: false,
@@ -481,12 +481,12 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                           vertical: 2.5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: AppColors.danger
+                                          color: AppColors.penalty
                                               .withValues(alpha: 0.16),
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           border: Border.all(
-                                            color: AppColors.danger
+                                            color: AppColors.penalty
                                                 .withValues(alpha: 0.65),
                                           ),
                                         ),
@@ -496,7 +496,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: AppTypography.caption.copyWith(
                                             fontSize: 9,
-                                            color: AppColors.danger,
+                                            color: AppColors.penalty,
                                             fontWeight: FontWeight.w800,
                                             letterSpacing: 0.5,
                                           ),

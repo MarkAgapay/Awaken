@@ -445,7 +445,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: _selectedPenaltyType != PenaltyType.none
-                            ? AppColors.danger.withValues(alpha: 0.55)
+                            ? AppColors.penalty.withValues(alpha: 0.55)
                             : AppColors.borderSubtle,
                       ),
                     ),
@@ -455,7 +455,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                           Icons.remove_circle_outline_rounded,
                           size: 17,
                           color: _selectedPenaltyType != PenaltyType.none
-                              ? AppColors.danger
+                              ? AppColors.penalty
                               : AppColors.textMuted,
                         ),
                         const SizedBox(width: 9),
@@ -473,7 +473,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                                     fontSize: 12.5,
                                     color:
                                         _selectedPenaltyType != PenaltyType.none
-                                            ? AppColors.danger
+                                            ? AppColors.penalty
                                             : AppColors.textPrimary,
                                   ),
                                 ),
@@ -518,7 +518,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                               fontSize: 11,
                               color: _selectedPenaltyType == PenaltyType.none
                                   ? AppColors.cyan
-                                  : AppColors.danger,
+                                  : AppColors.penalty,
                             ),
                           ),
                         ),
@@ -1088,7 +1088,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                                         _selectedPenaltyType == pType;
                                     final activeColor = pType == PenaltyType.none
                                         ? AppColors.cyan
-                                        : AppColors.danger;
+                                        : AppColors.penalty;
                                     return ChoiceChip(
                                       label: Text(pType.label),
                                       selected: selected,

@@ -139,7 +139,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                     const Icon(
                       Icons.warning_amber_rounded,
                       size: 18,
-                      color: AppColors.danger,
+                      color: AppColors.penalty,
                     ),
                     const SizedBox(width: 7),
                     Expanded(
@@ -148,7 +148,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.systemTag.copyWith(
-                          color: AppColors.danger,
+                          color: AppColors.penalty,
                         ),
                       ),
                     ),
@@ -179,13 +179,13 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                   padding: const EdgeInsets.all(11),
                   decoration: BoxDecoration(
                     color: (preview.willFractureAura
-                            ? AppColors.danger
+                            ? AppColors.penalty
                             : AppColors.warning)
                         .withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: (preview.willFractureAura
-                              ? AppColors.danger
+                              ? AppColors.penalty
                               : AppColors.warning)
                           .withValues(alpha: 0.55),
                     ),
@@ -199,14 +199,14 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                             : Icons.info_outline_rounded,
                         size: 17,
                         color: preview.willFractureAura
-                            ? AppColors.danger
+                            ? AppColors.penalty
                             : AppColors.warning,
                       ),
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
                           preview.willFractureAura
-                              ? 'Consecutive Penalty #${preview.nextSlipCount}: Escalates XP loss to 1.5× and activates Fractured Aura (crimson flicker) until you complete a task.'
+                              ? 'Consecutive Penalty #${preview.nextSlipCount}: Escalates XP loss to 1.5× and activates Fractured Aura (unstable flicker) until you complete a task.'
                               : '1st Penalty (1.0× base penalty). A 2nd consecutive penalty without completing a task escalates to 1.5× XP loss & Fractured Aura.',
                           style: AppTypography.caption.copyWith(
                             fontSize: 10.8,
@@ -246,10 +246,10 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                           },
                           backgroundColor: AppColors.surfaceInput,
                           selectedColor:
-                              AppColors.danger.withValues(alpha: 0.2),
+                              AppColors.penalty.withValues(alpha: 0.2),
                           side: BorderSide(
                             color: _selectedActivity == null
-                                ? AppColors.danger
+                                ? AppColors.penalty
                                 : AppColors.borderSubtle,
                           ),
                         ),
@@ -271,10 +271,10 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                             },
                             backgroundColor: AppColors.surfaceInput,
                             selectedColor:
-                                AppColors.danger.withValues(alpha: 0.2),
+                                AppColors.penalty.withValues(alpha: 0.2),
                             side: BorderSide(
                               color: _selectedActivity?.id == task.id
-                                  ? AppColors.danger
+                                  ? AppColors.penalty
                                   : AppColors.borderSubtle,
                             ),
                           ),
@@ -309,7 +309,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.statValue.copyWith(
                             fontSize: 12,
-                            color: AppColors.danger,
+                            color: AppColors.penalty,
                           ),
                         ),
                       ),
@@ -326,17 +326,17 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                         onPressed: () =>
                             setState(() => _xpController.text = '$preset'),
                         backgroundColor: active
-                            ? AppColors.danger.withValues(alpha: 0.22)
+                            ? AppColors.penalty.withValues(alpha: 0.22)
                             : AppColors.surfaceInput,
                         side: BorderSide(
                           color: active
-                              ? AppColors.danger
+                              ? AppColors.penalty
                               : AppColors.borderSubtle,
                         ),
                         labelStyle: AppTypography.statValue.copyWith(
                           fontSize: 11.5,
                           color: active
-                              ? AppColors.danger
+                              ? AppColors.penalty
                               : AppColors.textSecondary,
                         ),
                       );
@@ -390,7 +390,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                     color: AppColors.abyss.withValues(alpha: 0.78),
                     borderRadius: BorderRadius.circular(13),
                     border: Border.all(
-                      color: AppColors.danger.withValues(alpha: 0.4),
+                      color: AppColors.penalty.withValues(alpha: 0.45),
                     ),
                   ),
                   child: Column(
@@ -401,7 +401,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                         style: AppTypography.caption.copyWith(
                           fontSize: 9.8,
                           letterSpacing: 1.1,
-                          color: AppColors.danger,
+                          color: AppColors.penalty,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -439,7 +439,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                             'Anatomical glow & aura density will dim proportionally.',
                             style: AppTypography.caption.copyWith(
                               fontSize: 10,
-                              color: AppColors.danger,
+                              color: AppColors.penalty,
                             ),
                           ),
                         ],
@@ -464,8 +464,8 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                         key: const ValueKey('confirm_slip_penalty_button'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor:
-                              AppColors.danger.withValues(alpha: 0.22),
-                          side: const BorderSide(color: AppColors.danger),
+                              AppColors.penalty.withValues(alpha: 0.22),
+                          side: const BorderSide(color: AppColors.penalty),
                         ),
                         onPressed: _confirmPenalty,
                         child: Text(
@@ -473,7 +473,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                               ? 'CONFIRM PENALTY'
                               : 'LOG -${preview.effectiveXp} XP',
                           style: const TextStyle(
-                            color: AppColors.danger,
+                            color: AppColors.penalty,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -523,7 +523,7 @@ class _PreviewRow extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
             style: AppTypography.caption.copyWith(
-              color: highlightDanger ? AppColors.danger : AppColors.textPrimary,
+              color: highlightDanger ? AppColors.penalty : AppColors.textPrimary,
               fontWeight: FontWeight.w700,
             ),
           ),

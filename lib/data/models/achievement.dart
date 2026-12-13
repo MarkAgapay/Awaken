@@ -1,3 +1,50 @@
+import 'package:flutter/material.dart';
+
+/// Prestige & significance tier for unlocked character titles and milestones.
+enum TitleRarity {
+  starter,
+  forged,
+  ascendant,
+  sovereign,
+}
+
+extension TitleRarityDisplay on TitleRarity {
+  String get label => switch (this) {
+        TitleRarity.starter => 'STARTER',
+        TitleRarity.forged => 'FORGED',
+        TitleRarity.ascendant => 'ASCENDANT',
+        TitleRarity.sovereign => 'SOVEREIGN',
+      };
+
+  String get subtitle => switch (this) {
+        TitleRarity.starter => 'Common',
+        TitleRarity.forged => 'Rare',
+        TitleRarity.ascendant => 'Epic',
+        TitleRarity.sovereign => 'Mythic',
+      };
+
+  int get rankOrder => switch (this) {
+        TitleRarity.starter => 0,
+        TitleRarity.forged => 1,
+        TitleRarity.ascendant => 2,
+        TitleRarity.sovereign => 3,
+      };
+
+  Color get color => switch (this) {
+        TitleRarity.starter => const Color(0xFF94A3B8), // Slate Silver
+        TitleRarity.forged => const Color(0xFF38BDF8), // Steel Azure
+        TitleRarity.ascendant => const Color(0xFFC084FC), // Arcane Violet
+        TitleRarity.sovereign => const Color(0xFFF5B841), // Sovereign Gold
+      };
+
+  IconData get badgeIcon => switch (this) {
+        TitleRarity.starter => Icons.circle_outlined,
+        TitleRarity.forged => Icons.hexagon_outlined,
+        TitleRarity.ascendant => Icons.diamond_outlined,
+        TitleRarity.sovereign => Icons.auto_awesome_rounded,
+      };
+}
+
 /// Tracks cosmetic achievements and unlocked titles derived from real progress,
 /// including multi-tier, long-term, and attribute-specific milestones.
 class Achievement {
@@ -22,6 +69,64 @@ class Achievement {
   final DateTime? unlockedAt;
 
   bool get isUnlocked => unlockedAt != null;
+
+  /// Derives the title/milestone's significance tier cleanly from its milestone ID.
+  TitleRarity get rarity => rarityForAchievementId(id);
+
+  static TitleRarity rarityForAchievementId(String id) {
+    // Sovereign (Mythic): Pinnacle volume, high ranks, 100d streak, Lv. 40–50 attribute apex
+    if (id == 'ach_500_completions' ||
+        id == 'ach_1000_completions' ||
+        id == 'ach_char_lv35' ||
+        id == 'ach_char_lv50' ||
+        id == 'ach_streak_100' ||
+        id == 'ach_balance_lv30' ||
+        id == 'ach_focus_1800' ||
+        id.endsWith('_lv40') ||
+        id.endsWith('_lv50')) {
+      return TitleRarity.sovereign;
+    }
+
+    // Ascendant (Epic): Major long-term milestones, C/B-Rank, 30d streak, Lv. 7–25 attribute trees
+    if (id == 'ach_100_completions' ||
+        id == 'ach_250_completions' ||
+        id == 'ach_char_lv12' ||
+        id == 'ach_char_lv22' ||
+        id == 'ach_streak_30' ||
+        id == 'ach_balance_lv15' ||
+        id == 'ach_daily_30' ||
+        id == 'ach_focus_600' ||
+        id.endsWith('_lv7') ||
+        id.endsWith('_lv15') ||
+        id.endsWith('_lv25')) {
+      return TitleRarity.ascendant;
+    }
+
+    // Forged (Rare): Sustained early-mid progress, D-Rank, 7d streak, Lv. 3 attribute builds
+    if (id == 'ach_five_completions' ||
+        id == 'ach_25_completions' ||
+        id == 'ach_char_lv5' ||
+        id == 'ach_streak_7' ||
+        id == 'ach_balance_lv5' ||
+        id == 'ach_daily_7' ||
+        id == 'ach_focus_120' ||
+        id.endsWith('_lv3')) {
+      return TitleRarity.forged;
+    }
+
+    // Starter (Common): Onboarding / first-step milestones
+    return TitleRarity.starter;
+  }
+
+  static TitleRarity rarityForTitle(
+    String title,
+    List<Achievement> achievements,
+  ) {
+    for (final ach in achievements) {
+      if (ach.rewardTitle == title) return ach.rarity;
+    }
+    return TitleRarity.starter;
+  }
 
   static List<Achievement> defaults() {
     return const [

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:project_awakening/app.dart';
+import 'package:project_awakening/core/constants/attribute_icons.dart';
 import 'package:project_awakening/core/theme/app_colors.dart';
 import 'package:project_awakening/core/theme/app_theme.dart';
 import 'package:project_awakening/core/widgets/glow_progress_bar.dart';
 import 'package:project_awakening/core/widgets/system_notification_banner.dart';
 import 'package:project_awakening/core/widgets/xp_burst_overlay.dart';
+import 'package:project_awakening/data/models/achievement.dart';
 import 'package:project_awakening/data/models/activity.dart';
 import 'package:project_awakening/data/models/activity_completion.dart';
 import 'package:project_awakening/data/models/app_snapshot.dart';
@@ -121,6 +123,44 @@ void main() {
       }
     },
   );
+
+  test('TitleRarity hierarchy maps starter vs forged vs ascendant vs sovereign milestones accurately, and Penalty Mode color is distinct from Strength & all attribute swatches', () {
+    final catalog = Achievement.defaults();
+
+    // Starter / Common
+    expect(Achievement.rarityForTitle('The Awakened', catalog), TitleRarity.starter);
+    expect(Achievement.rarityForAchievementId('ach_first_completion'), TitleRarity.starter);
+
+    // Forged / Rare
+    expect(Achievement.rarityForAchievementId('ach_str_lv3'), TitleRarity.forged);
+    expect(Achievement.rarityForTitle('Iron Contender', catalog), TitleRarity.forged);
+
+    // Ascendant / Epic
+    expect(Achievement.rarityForAchievementId('ach_str_lv15'), TitleRarity.ascendant);
+    expect(Achievement.rarityForAchievementId('ach_streak_30'), TitleRarity.ascendant);
+
+    // Sovereign / Mythic
+    expect(Achievement.rarityForAchievementId('ach_str_lv50'), TitleRarity.sovereign);
+    expect(Achievement.rarityForAchievementId('ach_char_lv50'), TitleRarity.sovereign);
+    expect(Achievement.rarityForTitle('S-Rank Sovereign', catalog), TitleRarity.sovereign);
+
+    // Ordering check
+    expect(TitleRarity.sovereign.rankOrder, greaterThan(TitleRarity.ascendant.rankOrder));
+    expect(TitleRarity.ascendant.rankOrder, greaterThan(TitleRarity.forged.rankOrder));
+    expect(TitleRarity.forged.rankOrder, greaterThan(TitleRarity.starter.rankOrder));
+
+    // Dedicated Penalty Mode color avoids colliding with Strength, Danger, or any customizable attribute swatch
+    expect(AppColors.penalty, isNot(equals(const Color(AppColors.strengthHex))));
+    expect(AppColors.penalty, isNot(equals(AppColors.danger)));
+    expect(
+      AttributeIcons.colorPalette.map(Color.new),
+      everyElement(isNot(equals(AppColors.penalty))),
+    );
+    expect(
+      AttributeIcons.colorPalette.map(Color.new),
+      everyElement(isNot(equals(AppColors.penaltyDeep))),
+    );
+  });
 
   test('Level-to-glow scaling and particle density scale up and drop proportionally on de-level', () {
     final g1 = AnatomicalAvatarStage.attributeGlowFactor(1);
@@ -532,14 +572,25 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
-      // Tap Top-Left Identity HUD -> opens Profile Customization sheet (custom photo upload, Titles search, NO crests)
+      // Tap Top-Left Identity HUD -> opens Profile Customization sheet (custom photo upload, rarity preview, 2-column Titles grid, NO crests)
       await tester.tap(find.byKey(const ValueKey('top_left_identity_hud')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('profile_upload_avatar_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_pick_photo_chip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_selected_title_preview')), findsOneWidget);
+      expect(find.text('STARTER · Common'), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_title_search')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_unlocked_only_toggle')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_tab_crests')), findsNothing);
       expect(find.text('Hex Sentinel'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      // Toggle Unlocked Only off -> displays locked higher-tier titles (Sovereign / Ascendant / Forged) cleanly in 2-column grid
+      await tester.tap(find.byKey(const ValueKey('profile_unlocked_only_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('SOVEREIGN'), findsWidgets);
+      expect(tester.takeException(), isNull);
+
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
 
@@ -557,7 +608,7 @@ void main() {
       expect(find.byType(Image), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly
+      // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly and verify Titles rarity display
       await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
       await tester.pumpAndSettle();
       expect(find.text('Awards'), findsOneWidget);
@@ -565,6 +616,9 @@ void main() {
       expect(find.text('Auras'), findsOneWidget);
       expect(find.text('Badges'), findsOneWidget);
       expect(find.text('Daily'), findsOneWidget);
+      await tester.tap(find.text('Titles'));
+      await tester.pumpAndSettle();
+      expect(find.text('STARTER'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

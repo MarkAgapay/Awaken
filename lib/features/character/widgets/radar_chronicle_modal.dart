@@ -273,7 +273,7 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
                                   const SizedBox(width: 6),
                                   _ChronicleFilterPill(
                                     label: 'Penalties',
-                                    color: AppColors.danger,
+                                    color: AppColors.penalty,
                                     selected:
                                         _filter == _ChronicleFilter.penalties,
                                     onTap: () => setState(
@@ -434,7 +434,7 @@ class _ChronicleEventRow extends StatelessWidget {
         ),
       ChronicleEventType.levelDown => (
           Icons.arrow_circle_down_rounded,
-          AppColors.danger,
+          AppColors.penalty,
         ),
       ChronicleEventType.achievementUnlocked => (
           Icons.emoji_events_rounded,
@@ -442,7 +442,7 @@ class _ChronicleEventRow extends StatelessWidget {
         ),
       ChronicleEventType.penaltyLogged => (
           Icons.warning_amber_rounded,
-          AppColors.danger,
+          AppColors.penalty,
         ),
     };
 
@@ -475,7 +475,7 @@ class _ChronicleEventRow extends StatelessWidget {
                     fontSize: 12.2,
                     color: entry.type == ChronicleEventType.levelDown ||
                             entry.type == ChronicleEventType.penaltyLogged
-                        ? AppColors.danger
+                        ? AppColors.penalty
                         : AppColors.textPrimary,
                   ),
                 ),
@@ -508,7 +508,7 @@ class _ChronicleEventRow extends StatelessWidget {
               entry.xpDelta > 0 ? '+${entry.xpDelta} XP' : '${entry.xpDelta} XP',
               style: AppTypography.statValue.copyWith(
                 fontSize: 10.8,
-                color: entry.xpDelta > 0 ? AppColors.cyan : AppColors.danger,
+                color: entry.xpDelta > 0 ? AppColors.cyan : AppColors.penalty,
               ),
             ),
           ],

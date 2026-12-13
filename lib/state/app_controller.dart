@@ -1156,7 +1156,7 @@ class AppController extends ChangeNotifier {
           : (didDeLevel ? 'LEVEL DECREASED' : 'PENALTY LOGGED'),
       message: label,
       detail: summary,
-      accentColor: AppColors.danger,
+      accentColor: AppColors.penalty,
     );
 
     return PenaltyOutcome(
@@ -1231,7 +1231,7 @@ class AppController extends ChangeNotifier {
           tag: fractures ? 'AURA FRACTURED' : 'ATTRIBUTE FATIGUED',
           message: activity.title,
           detail: summary,
-          accentColor: AppColors.danger,
+          accentColor: AppColors.penalty,
         );
 
         return PenaltyOutcome(
@@ -1284,7 +1284,7 @@ class AppController extends ChangeNotifier {
           tag: fractures ? 'AURA FRACTURED' : 'STREAK RESET',
           message: activity.title,
           detail: summary,
-          accentColor: AppColors.danger,
+          accentColor: AppColors.penalty,
         );
 
         return PenaltyOutcome(

@@ -472,7 +472,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
     }
 
     // Shift aura primary tint smoothly toward the selected attribute color,
-    // or flicker crimson when Fractured Aura is active from consecutive slips.
+    // or flicker hazard crimson-amber when Fractured Aura is active from consecutive penalties.
     var primary = selectionMix > 0.01
         ? Color.lerp(aura.accentColor, selectedColor, 0.52 * selectionMix)!
         : aura.accentColor;
@@ -484,8 +484,8 @@ class _AuraAndParticlesPainter extends CustomPainter {
         ? (0.55 + 0.45 * math.sin(cycle * math.pi * 12).abs())
         : 0.0;
     if (isAuraFractured) {
-      primary = Color.lerp(primary, AppColors.danger, 0.65 * fractureFlicker)!;
-      secondary = Color.lerp(secondary, const Color(0xFFFF2E4C), 0.72)!;
+      primary = Color.lerp(primary, AppColors.penalty, 0.65 * fractureFlicker)!;
+      secondary = Color.lerp(secondary, AppColors.penaltyDeep, 0.72)!;
     }
 
     final stageCenter = Offset(cx, topY + u * 44);
@@ -586,7 +586,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
       final color = isAuraFractured && (i.isEven || fractureFlicker > 0.7)
           ? Color.lerp(
               seed.useSecondary ? secondary : primary,
-              AppColors.danger,
+              AppColors.penalty,
               0.78,
             )!
           : (seed.useSecondary ? secondary : primary);
@@ -926,14 +926,14 @@ class _AnatomicalFigurePainter extends CustomPainter {
           1.0 - Curves.easeInOut.transform((shockwaveProgress - 0.24) / 0.76);
     }
 
-    // Active tint blends Aura with selected attribute subtly (or crimson when fractured)
+    // Active tint blends Aura with selected attribute subtly (or hazard tone when fractured)
     var activeRimTint = selectionMix > 0.01
         ? Color.lerp(aura.accentColor, selectedColor, 0.42 * selectionMix)!
         : aura.accentColor;
     if (isAuraFractured) {
       final fracPulse = 0.45 + 0.45 * math.sin(cycle * math.pi * 10).abs();
       activeRimTint =
-          Color.lerp(activeRimTint, AppColors.danger, 0.62 * fracPulse)!;
+          Color.lerp(activeRimTint, AppColors.penalty, 0.62 * fracPulse)!;
     }
 
     // Average attribute level drives baseline meridian network vitality
@@ -1015,7 +1015,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
         intensity *= 0.38;
       }
       if (isPenaltyTarget) {
-        color = Color.lerp(color, AppColors.danger, 0.72 * penaltyEnvelope)!;
+        color = Color.lerp(color, AppColors.penalty, 0.72 * penaltyEnvelope)!;
         intensity = (intensity * (1.0 - 0.45 * penaltyEnvelope)) +
             (0.45 * penaltyFlicker * penaltyEnvelope);
       }
@@ -1036,7 +1036,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
       );
     }
 
-    // Brief crimson penalty pulse ring on penalized body region
+    // Brief hazard-amber penalty pulse ring on penalized body region
     if (penaltyActive && penaltySlot != null) {
       final focal = g.focalPointsBySlot[penaltySlot!] ?? g.soulCoreCenter;
       final flickerAlpha =
@@ -1048,7 +1048,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              AppColors.danger.withValues(alpha: flickerAlpha * 0.48),
+              AppColors.penalty.withValues(alpha: flickerAlpha * 0.48),
               Colors.transparent,
             ],
           ).createShader(Rect.fromCircle(center: focal, radius: r)),
@@ -1057,7 +1057,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
         focal,
         u * (7 + penaltyProgress * 14),
         Paint()
-          ..color = AppColors.danger.withValues(alpha: flickerAlpha)
+          ..color = AppColors.penalty.withValues(alpha: flickerAlpha)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.6,
       );

@@ -40,6 +40,12 @@ abstract final class AppColors {
   static const Color warning = Color(0xFFF5B841);
   static const Color danger = Color(0xFFFF5C72);
 
+  // Dedicated Penalty Mode signature tone (muted hazard crimson-amber)
+  // Deliberately separated from Strength's neon coral (#FF5A6E) and all
+  // attribute palette swatches so Penalty Mode never visually clashes.
+  static const Color penalty = Color(0xFFDD5E36);
+  static const Color penaltyDeep = Color(0xFF9E3820);
+
   // Default attribute accent colors (customizable per-attribute in data models)
   static const int strengthHex = 0xFFFF5A6E;
   static const int intelligenceHex = 0xFF00D4FF;
