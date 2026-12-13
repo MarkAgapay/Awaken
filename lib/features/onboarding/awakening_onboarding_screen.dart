@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/ambient_particles.dart';
+import '../../core/widgets/profile_avatar.dart';
 import '../../core/widgets/system_frame.dart';
 import '../../data/models/activity.dart';
 import '../../state/app_scope.dart';
@@ -44,13 +48,6 @@ class AwakeningOnboardingScreen extends StatefulWidget {
 }
 
 class _AwakeningOnboardingScreenState extends State<AwakeningOnboardingScreen> {
-  static const List<({String key, String label, IconData icon})> _crests = [
-    (key: 'sentinel_crest', label: 'Hex Sentinel', icon: Icons.person_rounded),
-    (key: 'arcane_diamond', label: 'Arcane Diamond', icon: Icons.auto_awesome_rounded),
-    (key: 'vanguard_shield', label: 'Vanguard Shield', icon: Icons.shield_rounded),
-    (key: 'astral_crown', label: 'Astral Crown', icon: Icons.workspace_premium_rounded),
-  ];
-
   static const List<_StarterHabitOption> _starterOptions = [
     _StarterHabitOption(
       id: 'starter_workout',
@@ -98,9 +95,10 @@ class _AwakeningOnboardingScreenState extends State<AwakeningOnboardingScreen> {
     ),
   ];
 
+  final ImagePicker _picker = ImagePicker();
   int _step = 0;
   late TextEditingController _nameController;
-  late String _selectedCrest;
+  String? _profileImageBase64;
   final Set<String> _selectedStarterIds = {};
   bool _initialized = false;
 
@@ -114,8 +112,25 @@ class _AwakeningOnboardingScreenState extends State<AwakeningOnboardingScreen> {
             ? ''
             : controller.character.name,
       );
-      _selectedCrest = controller.character.avatarStyleKey;
+      _profileImageBase64 = controller.character.profileImageBase64;
       _initialized = true;
+    }
+  }
+
+  Future<void> _pickOnboardingPhoto() async {
+    try {
+      final file = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 256,
+        maxHeight: 256,
+        imageQuality: 82,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted || bytes.isEmpty) return;
+      setState(() => _profileImageBase64 = base64Encode(bytes));
+    } catch (_) {
+      // Gracefully ignore if gallery is unavailable.
     }
   }
 
@@ -144,7 +159,7 @@ class _AwakeningOnboardingScreenState extends State<AwakeningOnboardingScreen> {
       characterName: _nameController.text.trim().isEmpty
           ? controller.character.name
           : _nameController.text.trim(),
-      avatarStyleKey: _selectedCrest,
+      profileImageBase64: _profileImageBase64,
       starterHabits: chosenStarters,
     );
 
@@ -348,78 +363,96 @@ class _AwakeningOnboardingScreenState extends State<AwakeningOnboardingScreen> {
           Text('Register Your Identity', style: AppTypography.titleLarge),
           const SizedBox(height: 6),
           Text(
-            'Choose the name and emblem crest displayed on your Status Window.',
+            'Choose the name and optional profile photo displayed on your Status Window.',
             style: AppTypography.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              GestureDetector(
+                onTap: _pickOnboardingPhoto,
+                child: ProfileAvatar(
+                  name: _nameController.text.trim().isEmpty
+                      ? 'Awakened'
+                      : _nameController.text,
+                  imageBase64: _profileImageBase64,
+                  accentColor: AppColors.cyan,
+                  size: 56,
+                  showEditOverlay: true,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'PROFILE PICTURE (OPTIONAL)',
+                      style: AppTypography.caption.copyWith(
+                        letterSpacing: 1.1,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: _pickOnboardingPhoto,
+                          icon: const Icon(Icons.photo_library_outlined, size: 15),
+                          label: Text(
+                            _profileImageBase64 != null
+                                ? 'Change Photo'
+                                : 'Upload Photo',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        if (_profileImageBase64 != null)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () =>
+                                setState(() => _profileImageBase64 = null),
+                            child: const Text(
+                              'Remove',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           TextField(
             controller: _nameController,
             maxLength: 24,
             textCapitalization: TextCapitalization.words,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Character Designation',
               hintText: 'e.g., Jin, Aria, Awakened',
             ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'STARTING CREST',
-            style: AppTypography.caption.copyWith(
-              letterSpacing: 1.2,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          GridView.count(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 2,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 2.6,
-            children: _crests.map((crest) {
-              final selected = crest.key == _selectedCrest;
-              return InkWell(
-                onTap: () => setState(() => _selectedCrest = crest.key),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.electricBlue.withValues(alpha: 0.22)
-                        : AppColors.abyss.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: selected ? AppColors.cyan : AppColors.borderSubtle,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        crest.icon,
-                        size: 18,
-                        color: selected ? AppColors.cyan : AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          crest.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption.copyWith(
-                            color: selected
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
-                            fontWeight:
-                                selected ? FontWeight.w700 : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
           ),
         ],
       ),

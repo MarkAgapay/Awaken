@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_awakening/app.dart';
 import 'package:project_awakening/core/theme/app_colors.dart';
 import 'package:project_awakening/core/theme/app_theme.dart';
+import 'package:project_awakening/core/widgets/glow_progress_bar.dart';
 import 'package:project_awakening/core/widgets/system_notification_banner.dart';
 import 'package:project_awakening/core/widgets/xp_burst_overlay.dart';
 import 'package:project_awakening/data/models/activity.dart';
@@ -405,8 +406,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Verify Top-Left HUD, minimal Top-Right HUD (no redundant Radar icon), & 5-slot dock
-      expect(find.byKey(const ValueKey('top_left_identity_hud')), findsOneWidget);
+      // Verify Top-Left HUD, custom ProfileAvatar top-right placement (above XP bar & right of name/title),
+      // minimal Top-Right HUD, & 5-slot dock
+      final profileCardFinder = find.byKey(const ValueKey('top_left_identity_hud'));
+      final avatarFinder = find.byKey(const ValueKey('home_profile_avatar'));
+      final xpBarFinder = find.descendant(
+        of: profileCardFinder,
+        matching: find.byType(GlowProgressBar),
+      );
+      final nameFinder = find.descendant(
+        of: profileCardFinder,
+        matching: find.text('Awakened'),
+      );
+      final titleFinder = find.descendant(
+        of: profileCardFinder,
+        matching: find.text('The Awakened'),
+      );
+
+      expect(profileCardFinder, findsOneWidget);
+      expect(avatarFinder, findsOneWidget);
+      expect(xpBarFinder, findsOneWidget);
+
+      final avatarRect = tester.getRect(avatarFinder);
+      final nameRect = tester.getRect(nameFinder);
+      final titleRect = tester.getRect(titleFinder);
+      final xpBarRect = tester.getRect(xpBarFinder);
+      expect(avatarRect.left, greaterThanOrEqualTo(nameRect.right));
+      expect(avatarRect.left, greaterThanOrEqualTo(titleRect.right));
+      expect(avatarRect.bottom, lessThanOrEqualTo(xpBarRect.top));
+
       expect(find.byKey(const ValueKey('hud_radar_button')), findsNothing);
       expect(find.byKey(const ValueKey('hud_achievements_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('hud_settings_button')), findsOneWidget);
@@ -417,25 +445,34 @@ void main() {
       expect(find.byKey(const ValueKey('dock_attr_achievement')), findsOneWidget);
       expect(find.text('STR 1'), findsOneWidget);
 
-      // Stage 1: Tap Strength slot -> Floating HUD pill appears with Tasks (1), '-' slip & '+' add
+      // Phase 1: Tap Strength slot -> Floating HUD pill appears with + / − mode toggle, Tasks (1) & New Task
       await tester.tap(find.byKey(const ValueKey('dock_attr_strength')));
       await tester.pumpAndSettle();
       expect(find.text('Tasks (1)'), findsOneWidget);
-      expect(find.byKey(const ValueKey('stage1_penalty_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('stage1_mode_reward')), findsOneWidget);
+      expect(find.byKey(const ValueKey('stage1_mode_penalty')), findsOneWidget);
       expect(find.byKey(const ValueKey('stage1_add_button')), findsOneWidget);
 
-      // Verify Option A Stage 1 '-' button opens Impact Preview modal cleanly
-      await tester.tap(find.byKey(const ValueKey('stage1_penalty_button')));
+      // Switch Phase 1 toggle to − (Penalty Mode) -> transitions directly into Phase 2 task list
+      // with minus (−) indicators replacing the left checkboxes
+      await tester.tap(find.byKey(const ValueKey('stage1_mode_penalty')));
+      await tester.pumpAndSettle();
+      expect(find.text('Push-up Session'), findsOneWidget);
+      expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task_check_act_str_1')), findsNothing);
+
+      // Tapping left minus (−) indicator opens Log Slip Impact Preview cleanly
+      await tester.tap(find.byKey(const ValueKey('task_penalty_act_str_1')));
       await tester.pumpAndSettle();
       expect(find.text('IMPACT PREVIEW'), findsOneWidget);
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
 
-      // Stage 2: Tap Tasks (1) -> Translucent task drawer expands showing task & '-' penalty button
-      await tester.tap(find.byKey(const ValueKey('stage1_tasks_button')));
+      // Switch Phase 2 toggle back to + (Reward Mode) -> restores left completion checkbox
+      await tester.tap(find.byKey(const ValueKey('stage2_mode_reward')));
       await tester.pumpAndSettle();
-      expect(find.text('Push-up Session'), findsOneWidget);
-      expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task_check_act_str_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsNothing);
 
       // Complete task -> awards XP & triggers shockwave fade-out then restore
       await tester.tap(find.byKey(const ValueKey('task_check_act_str_1')));
@@ -472,17 +509,30 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
-      // Tap Top-Left Identity HUD -> opens compact Profile Customization sheet (Titles | Crests)
+      // Tap Top-Left Identity HUD -> opens Profile Customization sheet (custom photo upload, Titles search, NO crests)
       await tester.tap(find.byKey(const ValueKey('top_left_identity_hud')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('profile_tab_titles')), findsOneWidget);
-      expect(find.byKey(const ValueKey('profile_tab_crests')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_upload_avatar_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_pick_photo_chip')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_title_search')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('profile_tab_crests')));
-      await tester.pumpAndSettle();
-      expect(find.text('Hex Sentinel'), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_tab_crests')), findsNothing);
+      expect(find.text('Hex Sentinel'), findsNothing);
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
+
+      // Verify custom profile picture updates cleanly and persists to snapshot JSON
+      const samplePngBase64 =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2f0AAAAASUVORK5CYII=';
+      await controller.updateCharacterIdentity(
+        name: 'Jin',
+        profileImageBase64: samplePngBase64,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(controller.character.hasProfileImage, isTrue);
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly
       await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));

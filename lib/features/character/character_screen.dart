@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/ambient_particles.dart';
 import '../../../core/widgets/glow_progress_bar.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../../data/models/activity.dart';
 import '../../../data/models/character_attribute.dart';
 import '../../../state/app_scope.dart';
@@ -37,6 +38,7 @@ class CharacterScreen extends StatefulWidget {
 class _CharacterScreenState extends State<CharacterScreen> {
   String? _selectedAttributeId;
   bool _isDrawerExpanded = false;
+  bool _isPenaltyMode = false;
   bool _isShockwaveFading = false;
   int _shockwaveTrigger = 0;
   Color? _shockwaveColor;
@@ -57,12 +59,12 @@ class _CharacterScreenState extends State<CharacterScreen> {
         // Tapping active attribute again deselects it and hides pill/drawer
         _selectedAttributeId = null;
         _isDrawerExpanded = false;
+        _isPenaltyMode = false;
       } else {
         _selectedAttributeId = attr.id;
-        // Stage 1 Inspect & Highlight first if nothing was open; keep drawer
-        // open if already browsing tasks across attributes.
         if (!_isDrawerExpanded) {
           _isDrawerExpanded = false;
+          _isPenaltyMode = false;
         }
       }
     });
@@ -73,6 +75,17 @@ class _CharacterScreenState extends State<CharacterScreen> {
     setState(() {
       _selectedAttributeId = null;
       _isDrawerExpanded = false;
+      _isPenaltyMode = false;
+    });
+  }
+
+  void _handlePenaltyModeChanged(bool enablePenaltyMode) {
+    setState(() {
+      _isPenaltyMode = enablePenaltyMode;
+      if (enablePenaltyMode) {
+        // Switching to − (penalty mode) transitions directly into Phase 2 Task Selection
+        _isDrawerExpanded = true;
+      }
     });
   }
 
@@ -341,73 +354,117 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    // Top Row: Name/Level/Rank/Title (left) + Profile Picture (top-right)
                                     Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Flexible(
-                                          child: Text(
-                                            character.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppTypography.titleMedium
-                                                .copyWith(
-                                              fontSize: 15.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      character.name,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: AppTypography
+                                                          .titleMedium
+                                                          .copyWith(
+                                                        fontSize: 15,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1.5,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          auraColor.withValues(
+                                                        alpha: 0.18,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                        6,
+                                                      ),
+                                                      border: Border.all(
+                                                        color: auraColor
+                                                            .withValues(
+                                                          alpha: 0.72,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      'LV. ${character.level}',
+                                                      style: AppTypography
+                                                          .statValue
+                                                          .copyWith(
+                                                        fontSize: 10,
+                                                        color: auraColor,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                rankLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.systemTag
+                                                    .copyWith(
+                                                  fontSize: 9.2,
+                                                  letterSpacing: 1.1,
+                                                  color: auraColor,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                character.activeTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.caption
+                                                    .copyWith(
+                                                  fontSize: 10.8,
+                                                  color:
+                                                      AppColors.textSecondary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                        const SizedBox(width: 7),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 2,
+                                        const SizedBox(width: 9),
+                                        ProfileAvatar(
+                                          key: const ValueKey(
+                                            'home_profile_avatar',
                                           ),
-                                          decoration: BoxDecoration(
-                                            color: auraColor.withValues(
-                                              alpha: 0.18,
-                                            ),
-                                            borderRadius:
-                                                BorderRadius.circular(7),
-                                            border: Border.all(
-                                              color: auraColor.withValues(
-                                                alpha: 0.72,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'LV. ${character.level}',
-                                            style: AppTypography.statValue
-                                                .copyWith(
-                                              fontSize: 10.5,
-                                              color: auraColor,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
+                                          name: character.name,
+                                          imageBase64:
+                                              character.profileImageBase64,
+                                          accentColor:
+                                              controller.isAuraFractured
+                                                  ? AppColors.danger
+                                                  : auraColor,
+                                          size: 42,
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      rankLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTypography.systemTag.copyWith(
-                                        fontSize: 9.5,
-                                        letterSpacing: 1.2,
-                                        color: auraColor,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      character.activeTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTypography.caption.copyWith(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
+                                    const SizedBox(height: 7),
+                                    // Full-width Progress / EXP Bar below text & avatar
                                     GlowProgressBar(
                                       progress: charProgress,
                                       color: controller.isAuraFractured
@@ -491,11 +548,15 @@ class _CharacterScreenState extends State<CharacterScreen> {
                     child: AttributeTaskOverlay(
                       attribute: selectedAttribute,
                       isExpanded: _isDrawerExpanded,
+                      isPenaltyMode: _isPenaltyMode,
                       isShockwaveFading: _isShockwaveFading,
+                      onModeChanged: _handlePenaltyModeChanged,
                       onExpandDrawer: () =>
                           setState(() => _isDrawerExpanded = true),
-                      onCollapseDrawer: () =>
-                          setState(() => _isDrawerExpanded = false),
+                      onCollapseDrawer: () => setState(() {
+                        _isDrawerExpanded = false;
+                        _isPenaltyMode = false;
+                      }),
                       onQuickCreateTask: () => _showActivityForm(
                         context,
                         initialAttributeId: selectedAttribute.id,

@@ -450,7 +450,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> completeOnboarding({
     required String characterName,
-    required String avatarStyleKey,
+    String? profileImageBase64,
     List<
             ({
               String title,
@@ -490,7 +490,7 @@ class AppController extends ChangeNotifier {
       onboardingCompleted: true,
       character: _snapshot.character.copyWith(
         name: safeName,
-        avatarStyleKey: avatarStyleKey,
+        profileImageBase64: profileImageBase64,
         updatedAt: now,
       ),
       activities: [...newActivities, ..._snapshot.activities],
@@ -515,7 +515,8 @@ class AppController extends ChangeNotifier {
   Future<void> updateCharacterIdentity({
     required String name,
     String? activeTitle,
-    String? avatarStyleKey,
+    String? profileImageBase64,
+    bool clearProfileImage = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
@@ -525,7 +526,8 @@ class AppController extends ChangeNotifier {
       character: _snapshot.character.copyWith(
         name: trimmed,
         activeTitle: activeTitle ?? _snapshot.character.activeTitle,
-        avatarStyleKey: avatarStyleKey ?? _snapshot.character.avatarStyleKey,
+        profileImageBase64: profileImageBase64,
+        clearProfileImage: clearProfileImage,
         updatedAt: now,
       ),
     );

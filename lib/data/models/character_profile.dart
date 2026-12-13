@@ -10,8 +10,8 @@ class CharacterProfile {
     required this.currentXp,
     required this.totalXp,
     required this.activeTitle,
-    required this.avatarStyleKey,
     this.activeAuraId = AuraStyle.defaultAuraId,
+    this.profileImageBase64,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -22,10 +22,16 @@ class CharacterProfile {
   final int currentXp;
   final int totalXp;
   final String activeTitle;
-  final String avatarStyleKey;
   final String activeAuraId;
+
+  /// Optional compressed custom profile picture encoded as Base64 so it
+  /// persists offline across platforms and survives JSON backup/restore.
+  final String? profileImageBase64;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  bool get hasProfileImage =>
+      profileImageBase64 != null && profileImageBase64!.isNotEmpty;
 
   factory CharacterProfile.initial({DateTime? now}) {
     final timestamp = now ?? DateTime.now();
@@ -36,8 +42,8 @@ class CharacterProfile {
       currentXp: 0,
       totalXp: 0,
       activeTitle: 'The Awakened',
-      avatarStyleKey: 'sentinel_crest',
       activeAuraId: AuraStyle.defaultAuraId,
+      profileImageBase64: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     );
@@ -49,8 +55,9 @@ class CharacterProfile {
     int? currentXp,
     int? totalXp,
     String? activeTitle,
-    String? avatarStyleKey,
     String? activeAuraId,
+    String? profileImageBase64,
+    bool clearProfileImage = false,
     DateTime? updatedAt,
   }) {
     return CharacterProfile(
@@ -60,8 +67,10 @@ class CharacterProfile {
       currentXp: currentXp ?? this.currentXp,
       totalXp: totalXp ?? this.totalXp,
       activeTitle: activeTitle ?? this.activeTitle,
-      avatarStyleKey: avatarStyleKey ?? this.avatarStyleKey,
       activeAuraId: activeAuraId ?? this.activeAuraId,
+      profileImageBase64: clearProfileImage
+          ? null
+          : (profileImageBase64 ?? this.profileImageBase64),
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -75,8 +84,8 @@ class CharacterProfile {
       'currentXp': currentXp,
       'totalXp': totalXp,
       'activeTitle': activeTitle,
-      'avatarStyleKey': avatarStyleKey,
       'activeAuraId': activeAuraId,
+      'profileImageBase64': profileImageBase64,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -91,9 +100,9 @@ class CharacterProfile {
       currentXp: (json['currentXp'] as num?)?.toInt() ?? 0,
       totalXp: (json['totalXp'] as num?)?.toInt() ?? 0,
       activeTitle: json['activeTitle'] as String? ?? 'The Awakened',
-      avatarStyleKey: json['avatarStyleKey'] as String? ?? 'sentinel_crest',
       activeAuraId:
           json['activeAuraId'] as String? ?? AuraStyle.defaultAuraId,
+      profileImageBase64: json['profileImageBase64'] as String?,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
     );

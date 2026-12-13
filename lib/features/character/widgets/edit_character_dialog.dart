@@ -1,15 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../../state/app_scope.dart';
 
-/// Compact Profile Customization sheet designed for zero excessive scrolling:
-/// - Pinned Character Name input + live preview badge
-/// - Segmented `Titles` | `Crests` tabs
-/// - Search input + category filter pills + fixed-height internally scrollable
-///   title selector (with active title pinned first)
-/// - Compact 2×2 Crest selector grid
+/// Compact Profile Customization sheet designed for minimal scrolling:
+/// - Pinned Profile Picture uploader/preview + Character Name input
+/// - Searchable, category-filtered, fixed-height internally scrollable Titles list
+///   (with active title pinned first)
 class EditCharacterDialog extends StatefulWidget {
   const EditCharacterDialog({super.key});
 
@@ -18,18 +20,14 @@ class EditCharacterDialog extends StatefulWidget {
 }
 
 class _EditCharacterDialogState extends State<EditCharacterDialog> {
-  static const List<({String key, String label, IconData icon})> _crestStyles = [
-    (key: 'sentinel_crest', label: 'Hex Sentinel', icon: Icons.person_rounded),
-    (key: 'arcane_diamond', label: 'Arcane Diamond', icon: Icons.auto_awesome_rounded),
-    (key: 'vanguard_shield', label: 'Vanguard Shield', icon: Icons.shield_rounded),
-    (key: 'astral_crown', label: 'Astral Crown', icon: Icons.workspace_premium_rounded),
-  ];
-
+  final ImagePicker _picker = ImagePicker();
   late TextEditingController _nameController;
   final TextEditingController _searchController = TextEditingController();
+
   late String _selectedTitle;
-  late String _selectedCrest;
-  int _selectedTab = 0; // 0 = Titles, 1 = Crests
+  String? _profileImageBase64;
+  bool _clearedProfileImage = false;
+  bool _isPickingImage = false;
   String? _categoryFilter; // null = All, 'general', or attribute key
   String _searchQuery = '';
   bool _initialized = false;
@@ -41,7 +39,7 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
       final controller = AppScope.read(context);
       _nameController = TextEditingController(text: controller.character.name);
       _selectedTitle = controller.character.activeTitle;
-      _selectedCrest = controller.character.avatarStyleKey;
+      _profileImageBase64 = controller.character.profileImageBase64;
       _initialized = true;
     }
   }
@@ -53,6 +51,45 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
     super.dispose();
   }
 
+  Future<void> _pickProfileImage() async {
+    if (_isPickingImage) return;
+    setState(() => _isPickingImage = true);
+    try {
+      final file = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 256,
+        maxHeight: 256,
+        imageQuality: 82,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted || bytes.isEmpty) return;
+      setState(() {
+        _profileImageBase64 = base64Encode(bytes);
+        _clearedProfileImage = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to open photo library on this device.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingImage = false);
+      }
+    }
+  }
+
+  void _removeProfileImage() {
+    setState(() {
+      _profileImageBase64 = null;
+      _clearedProfileImage = true;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
@@ -61,7 +98,6 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
     final unlockedSet = controller.unlockedTitles.toSet();
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    // Build searchable, categorized unlocked title entries with active pinned first
     final entries = <({String title, String source, String category})>[
       (
         title: 'The Awakened',
@@ -79,7 +115,6 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
           ),
     ];
 
-    // Deduplicate while preserving order
     final seen = <String>{};
     final uniqueEntries = <({String title, String source, String category})>[];
     for (final e in entries) {
@@ -99,17 +134,14 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
       return true;
     }).toList();
 
-    // Pin currently selected title to the very top for fast visibility
     filteredTitles.sort((a, b) {
       if (a.title == _selectedTitle) return -1;
       if (b.title == _selectedTitle) return 1;
       return 0;
     });
 
-    final selectedCrestMeta = _crestStyles.firstWhere(
-      (c) => c.key == _selectedCrest,
-      orElse: () => _crestStyles.first,
-    );
+    final hasPhoto =
+        _profileImageBase64 != null && _profileImageBase64!.isNotEmpty;
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -117,7 +149,7 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.84,
+            maxHeight: MediaQuery.of(context).size.height * 0.86,
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
@@ -137,37 +169,35 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // Header + Live Preview Badge
+                // Header: Custom Profile Picture Uploader + Live Designation Preview
                 Row(
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: auraColor.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: auraColor.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: Icon(
-                        selectedCrestMeta.icon,
-                        size: 20,
-                        color: auraColor,
+                    GestureDetector(
+                      key: const ValueKey('profile_upload_avatar_button'),
+                      onTap: _pickProfileImage,
+                      child: ProfileAvatar(
+                        name: _nameController.text.isEmpty
+                            ? controller.character.name
+                            : _nameController.text,
+                        imageBase64: _profileImageBase64,
+                        accentColor: auraColor,
+                        size: 54,
+                        showEditOverlay: true,
                       ),
                     ),
-                    const SizedBox(width: 11),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'SYSTEM · IDENTITY',
+                            'SYSTEM · PROFILE',
                             style: AppTypography.systemTag.copyWith(
                               fontSize: 9.5,
                               color: auraColor,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             _selectedTitle,
                             maxLines: 1,
@@ -175,6 +205,74 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                             style: AppTypography.titleSmall.copyWith(
                               color: AppColors.textPrimary,
                             ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              InkWell(
+                                key: const ValueKey('profile_pick_photo_chip'),
+                                onTap: _pickProfileImage,
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: auraColor.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: auraColor.withValues(alpha: 0.6),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _isPickingImage
+                                        ? 'Loading...'
+                                        : (hasPhoto
+                                            ? 'Change Photo'
+                                            : 'Upload Photo'),
+                                    style: AppTypography.caption.copyWith(
+                                      fontSize: 10,
+                                      color: auraColor,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (hasPhoto)
+                                InkWell(
+                                  key: const ValueKey(
+                                    'profile_remove_photo_chip',
+                                  ),
+                                  onTap: _removeProfileImage,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.danger
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: AppColors.danger
+                                            .withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Remove',
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 10,
+                                        color: AppColors.danger,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -199,6 +297,7 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                   controller: _nameController,
                   maxLength: 24,
                   textCapitalization: TextCapitalization.words,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Character Name',
                     hintText: 'Enter your designation',
@@ -213,289 +312,213 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
 
                 const SizedBox(height: 12),
 
-                // Segmented Switcher: Titles | Crests
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: AppColors.abyss.withValues(alpha: 0.8),
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: AppColors.borderSubtle),
+                // Active Title Section Header
+                Row(
+                  children: [
+                    Icon(
+                      Icons.workspace_premium_rounded,
+                      size: 15,
+                      color: auraColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'ACTIVE TITLE (${uniqueEntries.length} UNLOCKED)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.systemTag.copyWith(
+                          fontSize: 10,
+                          color: auraColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 8),
+
+                // Search bar
+                TextField(
+                  key: const ValueKey('profile_title_search'),
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search unlocked titles...',
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 36),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
                   ),
-                  child: Row(
+                ),
+                const SizedBox(height: 8),
+
+                // Category filter pills
+                SizedBox(
+                  height: 30,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
                     children: [
-                      _ProfileTabButton(
-                        key: const ValueKey('profile_tab_titles'),
-                        label: 'Titles (${uniqueEntries.length})',
-                        icon: Icons.workspace_premium_rounded,
-                        selected: _selectedTab == 0,
-                        accentColor: auraColor,
-                        onTap: () => setState(() => _selectedTab = 0),
+                      _MiniFilterChip(
+                        label: 'All',
+                        color: auraColor,
+                        selected: _categoryFilter == null,
+                        onTap: () => setState(() => _categoryFilter = null),
                       ),
-                      _ProfileTabButton(
-                        key: const ValueKey('profile_tab_crests'),
-                        label: 'Crests',
-                        icon: Icons.shield_outlined,
-                        selected: _selectedTab == 1,
-                        accentColor: auraColor,
-                        onTap: () => setState(() => _selectedTab = 1),
+                      const SizedBox(width: 6),
+                      _MiniFilterChip(
+                        label: 'General',
+                        color: AppColors.iceBlue,
+                        selected: _categoryFilter == 'general',
+                        onTap: () => setState(
+                          () => _categoryFilter =
+                              _categoryFilter == 'general' ? null : 'general',
+                        ),
                       ),
+                      for (final attr in attributes) ...[
+                        const SizedBox(width: 6),
+                        _MiniFilterChip(
+                          label: attr.shortCode,
+                          color: attr.color,
+                          selected: _categoryFilter == attr.key,
+                          onTap: () => setState(
+                            () => _categoryFilter =
+                                _categoryFilter == attr.key ? null : attr.key,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
-                // Tab Body (zero outer page scrolling!)
-                if (_selectedTab == 0) ...[
-                  // Search bar
-                  TextField(
-                    key: const ValueKey('profile_title_search'),
-                    controller: _searchController,
-                    onChanged: (v) => setState(() => _searchQuery = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search unlocked titles...',
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                      prefixIconConstraints: const BoxConstraints(minWidth: 36),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 16),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                    ),
+                // Bounded internally scrollable Titles list
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: 110,
+                    maxHeight: 220,
                   ),
-                  const SizedBox(height: 8),
-
-                  // Category filter pills
-                  SizedBox(
-                    height: 30,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _MiniFilterChip(
-                          label: 'All',
-                          color: auraColor,
-                          selected: _categoryFilter == null,
-                          onTap: () => setState(() => _categoryFilter = null),
-                        ),
-                        const SizedBox(width: 6),
-                        _MiniFilterChip(
-                          label: 'General',
-                          color: AppColors.iceBlue,
-                          selected: _categoryFilter == 'general',
-                          onTap: () => setState(
-                            () => _categoryFilter =
-                                _categoryFilter == 'general' ? null : 'general',
-                          ),
-                        ),
-                        for (final attr in attributes) ...[
-                          const SizedBox(width: 6),
-                          _MiniFilterChip(
-                            label: attr.shortCode,
-                            color: attr.color,
-                            selected: _categoryFilter == attr.key,
-                            onTap: () => setState(
-                              () => _categoryFilter =
-                                  _categoryFilter == attr.key ? null : attr.key,
-                            ),
-                          ),
-                        ],
-                      ],
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.abyss.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: AppColors.borderSubtle),
                     ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // Bounded internally scrollable Titles list
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: 110,
-                      maxHeight: 220,
-                    ),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.abyss.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(13),
-                        border: Border.all(color: AppColors.borderSubtle),
-                      ),
-                      child: filteredTitles.isEmpty
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Text(
-                                  'No unlocked titles match your filter.',
-                                  style: AppTypography.bodySmall,
-                                ),
-                              ),
-                            )
-                          : Scrollbar(
-                              thumbVisibility: filteredTitles.length > 4,
-                              child: ListView.separated(
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.all(6),
-                                itemCount: filteredTitles.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 5),
-                                itemBuilder: (context, index) {
-                                  final item = filteredTitles[index];
-                                  final selected = item.title == _selectedTitle;
-                                  return InkWell(
-                                    onTap: () => setState(
-                                      () => _selectedTitle = item.title,
-                                    ),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: selected
-                                            ? auraColor.withValues(alpha: 0.16)
-                                            : AppColors.surfaceRpg
-                                                .withValues(alpha: 0.72),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: selected
-                                              ? auraColor.withValues(alpha: 0.8)
-                                              : AppColors.borderSubtle
-                                                  .withValues(alpha: 0.7),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            selected
-                                                ? Icons.verified_rounded
-                                                : Icons
-                                                    .workspace_premium_outlined,
-                                            size: 17,
-                                            color: selected
-                                                ? auraColor
-                                                : AppColors.textMuted,
-                                          ),
-                                          const SizedBox(width: 9),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  item.title,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: AppTypography
-                                                      .titleSmall
-                                                      .copyWith(
-                                                    fontSize: 13,
-                                                    color: selected
-                                                        ? AppColors.textPrimary
-                                                        : AppColors
-                                                            .textSecondary,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  item.source,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: AppTypography.caption
-                                                      .copyWith(fontSize: 10),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          if (selected)
-                                            Text(
-                                              'ACTIVE',
-                                              style: AppTypography.caption
-                                                  .copyWith(
-                                                fontSize: 9.5,
-                                                color: auraColor,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
+                    child: filteredTitles.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                'No unlocked titles match your filter.',
+                                style: AppTypography.bodySmall,
                               ),
                             ),
-                    ),
-                  ),
-                ] else ...[
-                  // Compact 2×2 Crest Grid (zero scrolling needed)
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 2.35,
-                    children: _crestStyles.map((style) {
-                      final selected = style.key == _selectedCrest;
-                      return InkWell(
-                        onTap: () =>
-                            setState(() => _selectedCrest = style.key),
-                        borderRadius: BorderRadius.circular(12),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.symmetric(horizontal: 11),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? auraColor.withValues(alpha: 0.18)
-                                : AppColors.abyss.withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: selected
-                                  ? auraColor
-                                  : AppColors.borderSubtle,
-                              width: selected ? 1.3 : 1.0,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                style.icon,
-                                size: 20,
-                                color: selected
-                                    ? auraColor
-                                    : AppColors.textMuted,
-                              ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: Text(
-                                  style.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.caption.copyWith(
-                                    fontSize: 11.5,
-                                    color: selected
-                                        ? AppColors.textPrimary
-                                        : AppColors.textSecondary,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
+                          )
+                        : Scrollbar(
+                            thumbVisibility: filteredTitles.length > 4,
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.all(6),
+                              itemCount: filteredTitles.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 5),
+                              itemBuilder: (context, index) {
+                                final item = filteredTitles[index];
+                                final selected = item.title == _selectedTitle;
+                                return InkWell(
+                                  onTap: () => setState(
+                                    () => _selectedTitle = item.title,
                                   ),
-                                ),
-                              ),
-                            ],
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? auraColor.withValues(alpha: 0.16)
+                                          : AppColors.surfaceRpg
+                                              .withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: selected
+                                            ? auraColor.withValues(alpha: 0.8)
+                                            : AppColors.borderSubtle
+                                                .withValues(alpha: 0.7),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          selected
+                                              ? Icons.verified_rounded
+                                              : Icons
+                                                  .workspace_premium_outlined,
+                                          size: 17,
+                                          color: selected
+                                              ? auraColor
+                                              : AppColors.textMuted,
+                                        ),
+                                        const SizedBox(width: 9),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.titleSmall
+                                                    .copyWith(
+                                                  fontSize: 13,
+                                                  color: selected
+                                                      ? AppColors.textPrimary
+                                                      : AppColors.textSecondary,
+                                                ),
+                                              ),
+                                              Text(
+                                                item.source,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppTypography.caption
+                                                    .copyWith(fontSize: 10),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (selected)
+                                          Text(
+                                            'ACTIVE',
+                                            style:
+                                                AppTypography.caption.copyWith(
+                                              fontSize: 9.5,
+                                              color: auraColor,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      );
-                    }).toList(),
                   ),
-                ],
+                ),
 
                 const SizedBox(height: 14),
 
@@ -517,7 +540,8 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                           await controller.updateCharacterIdentity(
                             name: name,
                             activeTitle: _selectedTitle,
-                            avatarStyleKey: _selectedCrest,
+                            profileImageBase64: _profileImageBase64,
+                            clearProfileImage: _clearedProfileImage,
                           );
                           if (context.mounted) Navigator.of(context).pop();
                         },
@@ -528,71 +552,6 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProfileTabButton extends StatelessWidget {
-  const _ProfileTabButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? accentColor.withValues(alpha: 0.2)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected
-                  ? accentColor.withValues(alpha: 0.7)
-                  : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 14,
-                color: selected ? accentColor : AppColors.textMuted,
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption.copyWith(
-                    color: selected
-                        ? AppColors.textPrimary
-                        : AppColors.textSecondary,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ),

@@ -11,17 +11,22 @@ import '../../../data/models/character_attribute.dart';
 import '../../../state/app_scope.dart';
 
 /// Two-stage interactive overlay anchored right above the 5-attribute footer dock:
-/// - **Stage 1 (Inspect & Highlight):** Compact floating HUD pill with attribute
-///   name, level, mini XP bar, `Tasks (count)` toggle, quick `+` button, and edit button.
-/// - **Stage 2 (Expandable Task Drawer):** Translucent holographic System drawer
-///   with one-tap task completion checkboxes, quantity logging, Focus Chamber
-///   integration, and smooth opacity fade during the completion shockwave.
+/// - **Phase 1 (Mode Selection & Inspect):** Compact floating HUD pill with
+///   attribute name, level, mini XP bar, a `+ / −` mode toggle (`+` reward mode
+///   selected by default), `Tasks (count)` button, and quick Add Task button.
+/// - **Phase 2 (Task Selection Drawer):** Translucent holographic System drawer.
+///   In `+` (Reward) mode, displays completion checkboxes on the left; switching
+///   to `−` (Penalty) mode transitions directly to this task list with crimson
+///   minus (`−`) indicators replacing the left checkboxes so specific tasks can
+///   be penalized.
 class AttributeTaskOverlay extends StatefulWidget {
   const AttributeTaskOverlay({
     super.key,
     required this.attribute,
     required this.isExpanded,
+    required this.isPenaltyMode,
     required this.isShockwaveFading,
+    required this.onModeChanged,
     required this.onExpandDrawer,
     required this.onCollapseDrawer,
     required this.onQuickCreateTask,
@@ -38,7 +43,9 @@ class AttributeTaskOverlay extends StatefulWidget {
 
   final CharacterAttribute attribute;
   final bool isExpanded;
+  final bool isPenaltyMode;
   final bool isShockwaveFading;
+  final ValueChanged<bool> onModeChanged;
   final VoidCallback onExpandDrawer;
   final VoidCallback onCollapseDrawer;
   final VoidCallback onQuickCreateTask;
@@ -86,7 +93,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
   Widget _buildStage1Pill(BuildContext context) {
     final controller = AppScope.of(context);
     final attr = widget.attribute;
-    final accent = attr.color;
+    final accent = widget.isPenaltyMode ? AppColors.danger : attr.color;
     final activeTasks = controller.activeActivitiesForAttribute(attr.id);
     final progress = controller.progression.attributeProgressRatio(attr);
     final xpToNext = controller.progression.attributeXpToNextLevel(attr.level);
@@ -118,7 +125,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top Row: Attribute Icon + Full Name/Level + [−] Slip & [+] Add
+                // Top Row: Attribute Icon + Name/Level + Phase 1 (+ / −) Mode Toggle
                 Row(
                   children: [
                     InkWell(
@@ -128,16 +135,16 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         width: 34,
                         height: 34,
                         decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.16),
+                          color: attr.color.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: accent.withValues(alpha: 0.55),
+                            color: attr.color.withValues(alpha: 0.55),
                           ),
                         ),
                         child: Icon(
                           AttributeIcons.resolve(attr.iconKey),
                           size: 18,
-                          color: accent,
+                          color: attr.color,
                         ),
                       ),
                     ),
@@ -164,7 +171,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                               'LV.${attr.level}',
                               style: AppTypography.statValue.copyWith(
                                 fontSize: 11.5,
-                                color: accent,
+                                color: attr.color,
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -179,61 +186,20 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                     ),
                     const SizedBox(width: 8),
 
-                    // Subtle '−' (Log Slip / Penalty) button beside '+' (Option A)
-                    Material(
-                      color: AppColors.danger.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(9),
-                      child: InkWell(
-                        key: const ValueKey('stage1_penalty_button'),
-                        onTap: widget.onQuickLogSlip,
-                        borderRadius: BorderRadius.circular(9),
-                        child: Tooltip(
-                          message: 'Log Slip / Penalty',
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(
-                                color: AppColors.danger.withValues(alpha: 0.55),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.remove_rounded,
-                              size: 18,
-                              color: AppColors.danger,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-
-                    // Quick '+' button to create a task with active attribute pre-selected
-                    Material(
-                      color: accent,
-                      borderRadius: BorderRadius.circular(9),
-                      child: InkWell(
-                        key: const ValueKey('stage1_add_button'),
-                        onTap: widget.onQuickCreateTask,
-                        borderRadius: BorderRadius.circular(9),
-                        child: const SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: Icon(
-                            Icons.add_rounded,
-                            size: 19,
-                            color: AppColors.abyss,
-                          ),
-                        ),
-                      ),
+                    // Phase 1 Explicit (+ Reward / − Penalty) Mode Toggle
+                    _ModeTogglePill(
+                      isPenaltyMode: widget.isPenaltyMode,
+                      rewardAccent: attr.color,
+                      rewardKey: const ValueKey('stage1_mode_reward'),
+                      penaltyKey: const ValueKey('stage1_mode_penalty'),
+                      onChanged: widget.onModeChanged,
                     ),
                   ],
                 ),
 
                 const SizedBox(height: 8),
 
-                // Bottom Row: Mini XP Bar + XP caption + Tasks (count) button
+                // Bottom Row: Mini XP Bar + Tasks (count) + Quick New Task button
                 Row(
                   children: [
                     Expanded(
@@ -243,7 +209,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         children: [
                           GlowProgressBar(
                             progress: progress,
-                            color: accent,
+                            color: attr.color,
                             height: 4.5,
                             showGlow: true,
                           ),
@@ -267,9 +233,9 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Material(
-                      color: accent.withValues(alpha: 0.18),
+                      color: attr.color.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(9),
                       child: InkWell(
                         key: const ValueKey('stage1_tasks_button'),
@@ -277,13 +243,13 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         borderRadius: BorderRadius.circular(9),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
+                            horizontal: 10,
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(9),
                             border: Border.all(
-                              color: accent.withValues(alpha: 0.65),
+                              color: attr.color.withValues(alpha: 0.65),
                             ),
                           ),
                           child: Text(
@@ -292,6 +258,29 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                               color: AppColors.textPrimary,
                               fontWeight: FontWeight.w700,
                               fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Quick create-task button
+                    Material(
+                      color: attr.color,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        key: const ValueKey('stage1_add_button'),
+                        onTap: widget.onQuickCreateTask,
+                        borderRadius: BorderRadius.circular(9),
+                        child: const Tooltip(
+                          message: 'New Task',
+                          child: SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: Icon(
+                              Icons.add_task_rounded,
+                              size: 16,
+                              color: AppColors.abyss,
                             ),
                           ),
                         ),
@@ -310,7 +299,8 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
   Widget _buildStage2Drawer(BuildContext context) {
     final controller = AppScope.of(context);
     final attr = widget.attribute;
-    final accent = attr.color;
+    final penaltyMode = widget.isPenaltyMode;
+    final accent = penaltyMode ? AppColors.danger : attr.color;
     final activeTasks = controller.activeActivitiesForAttribute(attr.id);
     final completedTasks = controller.completedActivitiesForAttribute(attr.id);
     final progress = controller.progression.attributeProgressRatio(attr);
@@ -336,15 +326,15 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                 filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceRpg.withValues(alpha: 0.80),
+                    color: AppColors.surfaceRpg.withValues(alpha: 0.82),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: accent.withValues(alpha: 0.58),
-                      width: 1.15,
+                      color: accent.withValues(alpha: 0.62),
+                      width: 1.2,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: accent.withValues(alpha: 0.18),
+                        color: accent.withValues(alpha: 0.2),
                         blurRadius: 24,
                         spreadRadius: -6,
                       ),
@@ -355,11 +345,10 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                     children: [
                       // Drawer Header
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Drag/collapse handle
                             GestureDetector(
                               onTap: widget.onCollapseDrawer,
                               child: Container(
@@ -390,7 +379,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                     color: accent,
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 9),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -404,31 +393,31 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: AppTypography.titleMedium
-                                                  .copyWith(fontSize: 15),
+                                                  .copyWith(fontSize: 14.5),
                                             ),
                                           ),
-                                          const SizedBox(width: 7),
+                                          const SizedBox(width: 6),
                                           Text(
                                             'LV.${attr.level}',
                                             style: AppTypography.statValue
                                                 .copyWith(
                                               color: accent,
-                                              fontSize: 12,
+                                              fontSize: 11.5,
                                             ),
                                           ),
                                           if (attr.isFatigued) ...[
-                                            const SizedBox(width: 6),
+                                            const SizedBox(width: 5),
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 5,
-                                                vertical: 1.5,
+                                                horizontal: 4,
+                                                vertical: 1,
                                               ),
                                               decoration: BoxDecoration(
                                                 color: AppColors.danger
                                                     .withValues(alpha: 0.16),
                                                 borderRadius:
-                                                    BorderRadius.circular(5),
+                                                    BorderRadius.circular(4),
                                                 border: Border.all(
                                                   color: AppColors.danger
                                                       .withValues(alpha: 0.55),
@@ -438,7 +427,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                                 'FATIGUED',
                                                 style: AppTypography.caption
                                                     .copyWith(
-                                                  fontSize: 8.8,
+                                                  fontSize: 8.2,
                                                   color: AppColors.danger,
                                                   fontWeight: FontWeight.w700,
                                                 ),
@@ -457,12 +446,12 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                               height: 4.5,
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
+                                          const SizedBox(width: 7),
                                           Text(
-                                            '${attr.currentXp}/$xpToNext XP',
+                                            '${attr.currentXp}/$xpToNext',
                                             style:
                                                 AppTypography.caption.copyWith(
-                                              fontSize: 10,
+                                              fontSize: 9.8,
                                               color: AppColors.textSecondary,
                                             ),
                                           ),
@@ -472,43 +461,52 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                IconButton(
-                                  tooltip: 'Customize Attribute',
-                                  onPressed: widget.onCustomizeAttribute,
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.tune_rounded,
-                                    size: 18,
-                                    color: AppColors.textSecondary,
-                                  ),
+
+                                // Live (+ Reward / − Penalty) Mode Toggle inside Phase 2
+                                _ModeTogglePill(
+                                  isPenaltyMode: penaltyMode,
+                                  rewardAccent: attr.color,
+                                  rewardKey:
+                                      const ValueKey('stage2_mode_reward'),
+                                  penaltyKey:
+                                      const ValueKey('stage2_mode_penalty'),
+                                  compact: true,
+                                  onChanged: widget.onModeChanged,
                                 ),
-                                Material(
-                                  color: accent,
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: InkWell(
-                                    key: const ValueKey('stage2_add_button'),
-                                    onTap: widget.onQuickCreateTask,
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: const SizedBox(
-                                      width: 32,
-                                      height: 32,
-                                      child: Icon(
-                                        Icons.add_rounded,
-                                        size: 19,
-                                        color: AppColors.abyss,
+                                const SizedBox(width: 4),
+
+                                if (!penaltyMode)
+                                  Material(
+                                    color: attr.color,
+                                    borderRadius: BorderRadius.circular(9),
+                                    child: InkWell(
+                                      key: const ValueKey('stage2_add_button'),
+                                      onTap: widget.onQuickCreateTask,
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: const Tooltip(
+                                        message: 'New Task',
+                                        child: SizedBox(
+                                          width: 30,
+                                          height: 30,
+                                          child: Icon(
+                                            Icons.add_rounded,
+                                            size: 18,
+                                            color: AppColors.abyss,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 4),
                                 IconButton(
                                   key: const ValueKey('stage2_collapse_button'),
                                   tooltip: 'Collapse Drawer',
                                   onPressed: widget.onCollapseDrawer,
                                   visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.all(4),
+                                  constraints: const BoxConstraints(),
                                   icon: const Icon(
                                     Icons.keyboard_arrow_down_rounded,
-                                    size: 22,
+                                    size: 21,
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
@@ -518,15 +516,80 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         ),
                       ),
 
-                      Divider(
-                        height: 1,
-                        color: accent.withValues(alpha: 0.22),
-                      ),
+                      // Penalty Mode active status banner
+                      if (penaltyMode)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger.withValues(alpha: 0.14),
+                            border: Border(
+                              top: BorderSide(
+                                color: AppColors.danger.withValues(alpha: 0.3),
+                              ),
+                              bottom: BorderSide(
+                                color: AppColors.danger.withValues(alpha: 0.3),
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.warning_amber_rounded,
+                                size: 14,
+                                color: AppColors.danger,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  controller.consecutiveSlips >= 1
+                                      ? 'PENALTY MODE (1.5× FRACTURED) · Tap − on a task to penalize'
+                                      : 'PENALTY MODE · Tap − on a task to log a slip',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 10,
+                                    color: AppColors.danger,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: widget.onQuickLogSlip,
+                                child: const Text(
+                                  'Direct Slip',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppColors.danger,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Divider(
+                          height: 1,
+                          color: accent.withValues(alpha: 0.22),
+                        ),
 
                       // Scrollable Task Checklist
                       Flexible(
                         child: activeTasks.isEmpty && completedTasks.isEmpty
-                            ? _buildEmptyState(accent, attr.name)
+                            ? _buildEmptyState(accent, attr.name, penaltyMode)
                             : ListView(
                                 shrinkWrap: true,
                                 padding: const EdgeInsets.fromLTRB(
@@ -543,7 +606,10 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                       ),
                                       child: Center(
                                         child: Text(
-                                          'All active ${attr.name} objectives cleared.',
+                                          penaltyMode
+                                              ? 'No active ${attr.name} objectives. Use "Direct Slip" above to log a slip.'
+                                              : 'All active ${attr.name} objectives cleared.',
+                                          textAlign: TextAlign.center,
                                           style: AppTypography.bodySmall,
                                         ),
                                       ),
@@ -552,6 +618,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                     _DrawerTaskTile(
                                       activity: activity,
                                       attribute: attr,
+                                      isPenaltyMode: penaltyMode,
                                       completionsToday: controller
                                           .completionsTodayForActivity(
                                         activity.id,
@@ -579,7 +646,8 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                     ),
                                     const SizedBox(height: 8),
                                   ],
-                                  if (completedTasks.isNotEmpty) ...[
+                                  if (!penaltyMode &&
+                                      completedTasks.isNotEmpty) ...[
                                     InkWell(
                                       onTap: () => setState(
                                         () => _showCompleted = !_showCompleted,
@@ -620,6 +688,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                         _DrawerTaskTile(
                                           activity: done,
                                           attribute: attr,
+                                          isPenaltyMode: false,
                                           completionsToday: 0,
                                           quantityToday: 0,
                                           streakDays: 0,
@@ -650,25 +719,29 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
     );
   }
 
-  Widget _buildEmptyState(Color accent, String attrName) {
+  Widget _buildEmptyState(Color accent, String attrName, bool penaltyMode) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 22, 18, 22),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            Icons.task_alt_rounded,
+            penaltyMode ? Icons.warning_amber_rounded : Icons.task_alt_rounded,
             size: 32,
-            color: accent.withValues(alpha: 0.65),
+            color: accent.withValues(alpha: 0.7),
           ),
           const SizedBox(height: 8),
           Text(
-            'No $attrName Objectives Yet',
+            penaltyMode
+                ? 'No $attrName Tasks to Penalize'
+                : 'No $attrName Objectives Yet',
             style: AppTypography.titleSmall,
           ),
           const SizedBox(height: 4),
           Text(
-            'Register a habit or task to begin charging this attribute.',
+            penaltyMode
+                ? 'Log a direct $attrName XP slip or add a new objective first.'
+                : 'Register a habit or task to begin charging this attribute.',
             textAlign: TextAlign.center,
             style: AppTypography.caption.copyWith(
               color: AppColors.textSecondary,
@@ -680,9 +753,18 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
               backgroundColor: accent.withValues(alpha: 0.2),
               side: BorderSide(color: accent.withValues(alpha: 0.75)),
             ),
-            onPressed: widget.onQuickCreateTask,
-            icon: const Icon(Icons.add_rounded, size: 17),
-            label: Text('ADD $attrName TASK'.toUpperCase()),
+            onPressed:
+                penaltyMode ? widget.onQuickLogSlip : widget.onQuickCreateTask,
+            icon: Icon(
+              penaltyMode ? Icons.remove_rounded : Icons.add_rounded,
+              size: 17,
+              color: penaltyMode ? AppColors.danger : null,
+            ),
+            label: Text(
+              penaltyMode
+                  ? 'LOG DIRECT $attrName SLIP'.toUpperCase()
+                  : 'ADD $attrName TASK'.toUpperCase(),
+            ),
           ),
         ],
       ),
@@ -690,11 +772,125 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
   }
 }
 
-/// Compact one-tap checklist row inside the translucent Stage 2 task drawer.
+/// Sleek `+` (Reward/Completion) / `−` (Penalty) segmented mode toggle shared
+/// cleanly across Phase 1 (Floating Pill) and Phase 2 (Task Drawer).
+class _ModeTogglePill extends StatelessWidget {
+  const _ModeTogglePill({
+    required this.isPenaltyMode,
+    required this.rewardAccent,
+    required this.rewardKey,
+    required this.penaltyKey,
+    required this.onChanged,
+    this.compact = false,
+  });
+
+  final bool isPenaltyMode;
+  final Color rewardAccent;
+  final Key rewardKey;
+  final Key penaltyKey;
+  final ValueChanged<bool> onChanged;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final btnSize = compact ? 28.0 : 31.0;
+
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        color: AppColors.abyss.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: (isPenaltyMode ? AppColors.danger : rewardAccent)
+              .withValues(alpha: 0.48),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // '+' Reward / Completion Mode (selected by default)
+          Material(
+            color: !isPenaltyMode
+                ? rewardAccent.withValues(alpha: 0.26)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(7.5),
+            child: InkWell(
+              key: rewardKey,
+              onTap: () => onChanged(false),
+              borderRadius: BorderRadius.circular(7.5),
+              child: Tooltip(
+                message: 'Completion / Reward Mode (+)',
+                child: Container(
+                  width: btnSize,
+                  height: btnSize,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(7.5),
+                    border: Border.all(
+                      color: !isPenaltyMode
+                          ? rewardAccent.withValues(alpha: 0.85)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: compact ? 16 : 18,
+                    color: !isPenaltyMode ? rewardAccent : AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+          // '−' Penalty Mode (transitions to Phase 2 with minus indicators)
+          Material(
+            color: isPenaltyMode
+                ? AppColors.danger.withValues(alpha: 0.28)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(7.5),
+            child: InkWell(
+              key: penaltyKey,
+              onTap: () => onChanged(true),
+              borderRadius: BorderRadius.circular(7.5),
+              child: Tooltip(
+                message: 'Penalty Mode (−)',
+                child: Container(
+                  width: btnSize,
+                  height: btnSize,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(7.5),
+                    border: Border.all(
+                      color: isPenaltyMode
+                          ? AppColors.danger.withValues(alpha: 0.9)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.remove_rounded,
+                    size: compact ? 16 : 18,
+                    color: isPenaltyMode
+                        ? AppColors.danger
+                        : AppColors.danger.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact checklist row inside the translucent Phase 2 task drawer.
+///
+/// In Reward mode (`!isPenaltyMode`), shows a left completion checkbox (`✓`).
+/// In Penalty mode (`isPenaltyMode`), replaces the left checkbox with a crimson
+/// minus (`−`) indicator so the user can pick specific tasks to penalize.
 class _DrawerTaskTile extends StatelessWidget {
   const _DrawerTaskTile({
     required this.activity,
     required this.attribute,
+    required this.isPenaltyMode,
     required this.completionsToday,
     required this.quantityToday,
     required this.streakDays,
@@ -710,6 +906,7 @@ class _DrawerTaskTile extends StatelessWidget {
 
   final Activity activity;
   final CharacterAttribute attribute;
+  final bool isPenaltyMode;
   final int completionsToday;
   final int quantityToday;
   final int streakDays;
@@ -724,9 +921,9 @@ class _DrawerTaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = attribute.color;
+    final accent = isPenaltyMode ? AppColors.danger : attribute.color;
     final isCompletedTask = activity.isCompleted;
-    final isLockedDone = isCompletedTask || isDoneTodayOnce;
+    final isLockedDone = !isPenaltyMode && (isCompletedTask || isDoneTodayOnce);
     final rule = activity.trackingRule;
     final isQuantity =
         activity.isHabit && rule.mode == TrackingMode.quantityBased;
@@ -751,12 +948,14 @@ class _DrawerTaskTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
       decoration: BoxDecoration(
-        color: AppColors.abyss.withValues(alpha: isLockedDone ? 0.45 : 0.72),
+        color: isPenaltyMode
+            ? AppColors.danger.withValues(alpha: 0.08)
+            : AppColors.abyss.withValues(alpha: isLockedDone ? 0.45 : 0.72),
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
           color: isLockedDone
               ? AppColors.borderSubtle.withValues(alpha: 0.45)
-              : accent.withValues(alpha: 0.28),
+              : accent.withValues(alpha: isPenaltyMode ? 0.45 : 0.28),
         ),
       ),
       child: Column(
@@ -764,47 +963,63 @@ class _DrawerTaskTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              // One-tap completion checkbox / quantity add button
+              // Left Action Indicator:
+              // - Penalty Mode: Crimson Minus (−) indicator replacing checkbox
+              // - Reward Mode: Standard Completion Checkbox (✓ / +)
               Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  key: ValueKey('task_check_${activity.id}'),
-                  onTap: isLockedDone
-                      ? null
-                      : () {
-                          if (isQuantity) {
-                            onLogQuantity();
-                          } else {
-                            onComplete();
-                          }
-                        },
+                  key: ValueKey(
+                    isPenaltyMode
+                        ? 'task_penalty_${activity.id}'
+                        : 'task_check_${activity.id}',
+                  ),
+                  onTap: isPenaltyMode
+                      ? () => onLogPenalty?.call()
+                      : (isLockedDone
+                          ? null
+                          : () {
+                              if (isQuantity) {
+                                onLogQuantity();
+                              } else {
+                                onComplete();
+                              }
+                            }),
                   borderRadius: BorderRadius.circular(10),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      color: isLockedDone
-                          ? AppColors.success.withValues(alpha: 0.2)
-                          : accent.withValues(alpha: 0.14),
+                      color: isPenaltyMode
+                          ? AppColors.danger.withValues(alpha: 0.18)
+                          : (isLockedDone
+                              ? AppColors.success.withValues(alpha: 0.2)
+                              : attribute.color.withValues(alpha: 0.14)),
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(
-                        color: isLockedDone
-                            ? AppColors.success
-                            : accent.withValues(alpha: 0.8),
+                        color: isPenaltyMode
+                            ? AppColors.danger
+                            : (isLockedDone
+                                ? AppColors.success
+                                : attribute.color.withValues(alpha: 0.8)),
                         width: 1.4,
                       ),
                     ),
                     child: Icon(
-                      isLockedDone
-                          ? Icons.check_rounded
-                          : (isQuantity
-                              ? Icons.add_rounded
-                              : Icons.check_rounded),
+                      isPenaltyMode
+                          ? Icons.remove_rounded
+                          : (isLockedDone
+                              ? Icons.check_rounded
+                              : (isQuantity
+                                  ? Icons.add_rounded
+                                  : Icons.check_rounded)),
                       size: 16,
-                      color: isLockedDone
-                          ? AppColors.success
-                          : accent.withValues(alpha: 0.85),
+                      color: isPenaltyMode
+                          ? AppColors.danger
+                          : (isLockedDone
+                              ? AppColors.success
+                              : attribute.color.withValues(alpha: 0.85)),
                     ),
                   ),
                 ),
@@ -813,143 +1028,110 @@ class _DrawerTaskTile extends StatelessWidget {
 
               // Task title + compact metadata badges
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      activity.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.titleSmall.copyWith(
-                        fontSize: 13.5,
-                        decoration: isCompletedTask
-                            ? TextDecoration.lineThrough
-                            : null,
-                        color: isLockedDone
-                            ? AppColors.textMuted
-                            : AppColors.textPrimary,
+                child: InkWell(
+                  onTap: isPenaltyMode ? () => onLogPenalty?.call() : null,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        activity.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.titleSmall.copyWith(
+                          fontSize: 13.5,
+                          decoration: isCompletedTask
+                              ? TextDecoration.lineThrough
+                              : null,
+                          color: isLockedDone
+                              ? AppColors.textMuted
+                              : AppColors.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 3,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          '+${activity.xpReward} XP',
-                          style: AppTypography.statValue.copyWith(
-                            fontSize: 10.5,
-                            color: AppColors.cyan,
-                          ),
-                        ),
-                        Text(
-                          activity.isHabit ? '· Habit' : '· Task',
-                          style: AppTypography.caption.copyWith(
-                            fontSize: 10,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                        if (activity.isHabit &&
-                            !isQuantity &&
-                            !isMultiWithTarget &&
-                            completionsToday > 0)
+                      const SizedBox(height: 3),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
                           Text(
-                            '· $completionsToday× today',
+                            isPenaltyMode
+                                ? '-${activity.penaltyXp} XP slip'
+                                : '+${activity.xpReward} XP',
+                            style: AppTypography.statValue.copyWith(
+                              fontSize: 10.5,
+                              color: isPenaltyMode
+                                  ? AppColors.danger
+                                  : AppColors.cyan,
+                            ),
+                          ),
+                          Text(
+                            activity.isHabit ? '· Habit' : '· Task',
                             style: AppTypography.caption.copyWith(
                               fontSize: 10,
-                              color: AppColors.success,
-                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
                             ),
                           ),
-                        if (activity.isHabit && streakDays >= 2)
-                          Text(
-                            '🔥 ${streakDays}d',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 10,
-                              color: AppColors.warning,
-                              fontWeight: FontWeight.w700,
+                          if (!isPenaltyMode &&
+                              activity.isHabit &&
+                              !isQuantity &&
+                              !isMultiWithTarget &&
+                              completionsToday > 0)
+                            Text(
+                              '· $completionsToday× today',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 10,
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        if (activity.isHabit && !activity.isScheduledEveryDay)
-                          Text(
-                            '· ${activity.scheduleSummary}',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 9.8,
-                              color: AppColors.iceBlue,
+                          if (activity.isHabit && streakDays >= 2)
+                            Text(
+                              '🔥 ${streakDays}d',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 10,
+                                color: AppColors.warning,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                        if (!isCompletedTask && activity.hasReminder)
-                          Text(
-                            '· ${activity.formattedReminderTime!}',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 9.8,
-                              color: AppColors.cyan,
+                          if (!isPenaltyMode &&
+                              activity.isHabit &&
+                              !activity.isScheduledEveryDay)
+                            Text(
+                              '· ${activity.scheduleSummary}',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 9.8,
+                                color: AppColors.iceBlue,
+                              ),
                             ),
-                          ),
-                        if (isDoneTodayOnce)
-                          Text(
-                            '· Done Today',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 10,
-                              color: AppColors.success,
-                              fontWeight: FontWeight.w700,
+                          if (!isPenaltyMode &&
+                              !isCompletedTask &&
+                              activity.hasReminder)
+                            Text(
+                              '· ${activity.formattedReminderTime!}',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 9.8,
+                                color: AppColors.cyan,
+                              ),
                             ),
-                          ),
-                        if (!isCompletedTask && activity.hasPenalty)
-                          Text(
-                            activity.penaltyType == PenaltyType.xpLoss
-                                ? '· -${activity.penaltyXp} XP slip'
-                                : '· ${activity.penaltyType.shortLabel}',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 9.8,
-                              color: AppColors.danger.withValues(alpha: 0.85),
-                              fontWeight: FontWeight.w600,
+                          if (!isPenaltyMode && isDoneTodayOnce)
+                            Text(
+                              '· Done Today',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 10,
+                                color: AppColors.success,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
 
-              // Subtle '-' (Log Slip / Penalty) button for tasks with penalties enabled
-              if (!isCompletedTask &&
-                  activity.hasPenalty &&
-                  onLogPenalty != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 2),
-                  child: Material(
-                    color: AppColors.danger.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      key: ValueKey('task_penalty_${activity.id}'),
-                      onTap: () => onLogPenalty!(),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Tooltip(
-                        message: 'Log Slip (${activity.penaltyType.shortLabel})',
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: AppColors.danger.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.remove_rounded,
-                            size: 15,
-                            color: AppColors.danger,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-              // Quick Focus Chamber button
-              if (!isLockedDone && onStartFocus != null)
+              // Quick Focus Chamber button (Reward mode only)
+              if (!isPenaltyMode && !isLockedDone && onStartFocus != null)
                 IconButton(
                   tooltip: 'Focus Chamber',
                   onPressed: onStartFocus,
@@ -963,7 +1145,7 @@ class _DrawerTaskTile extends StatelessWidget {
                   ),
                 ),
 
-              // Overflow menu (Focus, Log Slip / Penalty, Edit, Reopen, Delete)
+              // Overflow menu (Focus, Log Slip, Edit, Reopen, Delete)
               PopupMenuButton<String>(
                 icon: const Icon(
                   Icons.more_vert_rounded,
@@ -1058,7 +1240,7 @@ class _DrawerTaskTile extends StatelessWidget {
             ],
           ),
 
-          if (progress != null && progressLabel != null) ...[
+          if (!isPenaltyMode && progress != null && progressLabel != null) ...[
             const SizedBox(height: 7),
             Padding(
               padding: const EdgeInsets.only(left: 38, right: 8),
@@ -1078,7 +1260,7 @@ class _DrawerTaskTile extends StatelessWidget {
                         '${(progress * 100).round()}%',
                         style: AppTypography.caption.copyWith(
                           fontSize: 10,
-                          color: accent,
+                          color: attribute.color,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1087,7 +1269,7 @@ class _DrawerTaskTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   GlowProgressBar(
                     progress: progress,
-                    color: progress >= 1.0 ? AppColors.success : accent,
+                    color: progress >= 1.0 ? AppColors.success : attribute.color,
                     height: 4,
                     showGlow: false,
                   ),
