@@ -16,11 +16,13 @@ class AttributeRadarCard extends StatelessWidget {
     required this.attributes,
     required this.progression,
     required this.auraColor,
+    this.chartHeight = 205,
   });
 
   final List<CharacterAttribute> attributes;
   final ProgressionService progression;
   final Color auraColor;
+  final double chartHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +77,7 @@ class AttributeRadarCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 205,
+            height: chartHeight,
             width: double.infinity,
             child: CustomPaint(
               painter: _AttributeRadarPainter(

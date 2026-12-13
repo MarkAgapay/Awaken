@@ -432,7 +432,101 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                     }).toList(),
                   ),
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
+
+                  // 4b. Upfront Slip Penalty Discoverability Row
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceClean,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _selectedPenaltyType != PenaltyType.none
+                            ? AppColors.danger.withValues(alpha: 0.55)
+                            : AppColors.borderSubtle,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.remove_circle_outline_rounded,
+                          size: 17,
+                          color: _selectedPenaltyType != PenaltyType.none
+                              ? AppColors.danger
+                              : AppColors.textMuted,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setState(() => _showAdvanced = true),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Slip Penalty: ${_selectedPenaltyType == PenaltyType.xpLoss ? '-${_penaltyXpController.text.trim().isEmpty ? ProgressionConfig.defaultActivityXp : _penaltyXpController.text.trim()} XP' : _selectedPenaltyType.shortLabel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.titleSmall.copyWith(
+                                    fontSize: 12.5,
+                                    color:
+                                        _selectedPenaltyType != PenaltyType.none
+                                            ? AppColors.danger
+                                            : AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Optional de-leveling & 1.5× Fractured Aura on slips',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 10,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _selectedPenaltyType =
+                                  _selectedPenaltyType == PenaltyType.none
+                                      ? PenaltyType.xpLoss
+                                      : PenaltyType.none;
+                              if (_selectedPenaltyType != PenaltyType.none) {
+                                _showAdvanced = true;
+                              }
+                            });
+                          },
+                          child: Text(
+                            _selectedPenaltyType == PenaltyType.none
+                                ? 'ENABLE'
+                                : 'CLEAR',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: _selectedPenaltyType == PenaltyType.none
+                                  ? AppColors.cyan
+                                  : AppColors.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
 
                   // 5. Progressive Disclosure: Collapsible Advanced Options Accordion
                   Container(

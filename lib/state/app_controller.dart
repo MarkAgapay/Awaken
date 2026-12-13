@@ -54,7 +54,7 @@ class XpBurstEvent {
   final Color color;
 }
 
-/// Summary returned when a manual penalty / slip is logged on a task or habit.
+/// Summary returned when a manual penalty / slip is logged on a task or attribute.
 class PenaltyOutcome {
   const PenaltyOutcome({
     required this.attributeId,
@@ -62,6 +62,8 @@ class PenaltyOutcome {
     required this.summary,
     this.xpDeducted = 0,
     this.didDeLevel = false,
+    this.triggeredFracturedAura = false,
+    this.multiplierApplied = 1.0,
   });
 
   final String attributeId;
@@ -69,6 +71,27 @@ class PenaltyOutcome {
   final String summary;
   final int xpDeducted;
   final bool didDeLevel;
+  final bool triggeredFracturedAura;
+  final double multiplierApplied;
+}
+
+/// Non-mutating preview of an XP penalty before confirmation.
+class PenaltyImpactPreview {
+  const PenaltyImpactPreview({
+    required this.baseXp,
+    required this.effectiveXp,
+    required this.multiplier,
+    required this.willFractureAura,
+    required this.nextSlipCount,
+    required this.deduction,
+  });
+
+  final int baseXp;
+  final int effectiveXp;
+  final double multiplier;
+  final bool willFractureAura;
+  final int nextSlipCount;
+  final ProgressionDeductionResult deduction;
 }
 
 /// Primary application state controller coordinating persistence, progression,
@@ -116,7 +139,39 @@ class AppController extends ChangeNotifier {
   List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
   int get totalFocusMinutes => _snapshot.totalFocusMinutes;
   int get dailyDirectivesCleared => _snapshot.dailyDirectivesCleared;
+  int get consecutiveSlips => _snapshot.consecutiveSlips;
+  bool get isAuraFractured => _snapshot.isAuraFractured;
+  double get nextPenaltyMultiplier => _snapshot.consecutiveSlips >= 1 ? 1.5 : 1.0;
   SystemSettings get settings => _snapshot.settings;
+
+  /// Pure preview of what an XP slip penalty will deduct and whether it triggers
+  /// escalation (`1.5×`), Fractured Aura, or de-leveling.
+  PenaltyImpactPreview previewXpPenalty({
+    required String attributeId,
+    required int baseXp,
+  }) {
+    final safeBase = baseXp.clamp(
+      ProgressionConfig.minActivityXp,
+      ProgressionConfig.maxActivityXp,
+    );
+    final nextSlipCount = _snapshot.consecutiveSlips + 1;
+    final multiplier = nextSlipCount >= 2 ? 1.5 : 1.0;
+    final effectiveXp = (safeBase * multiplier).round();
+    final attr = attributeById(attributeId);
+    final deduction = _progressionService.deductExperience(
+      character: _snapshot.character,
+      attribute: attr,
+      xpPenalty: effectiveXp,
+    );
+    return PenaltyImpactPreview(
+      baseXp: safeBase,
+      effectiveXp: effectiveXp,
+      multiplier: multiplier,
+      willFractureAura: nextSlipCount >= 2,
+      nextSlipCount: nextSlipCount,
+      deduction: deduction,
+    );
+  }
 
   DailyDirectiveState get dailyDirective {
     final todayKey = DailyDirectiveState.dateKeyFor(DateTime.now());
@@ -923,16 +978,27 @@ class AppController extends ChangeNotifier {
       return attr.id == targetAttribute.id ? finalUpdatedAttribute : attr;
     }).toList();
 
+    final wasFractured = _snapshot.isAuraFractured;
+    final hadSlips = _snapshot.consecutiveSlips > 0;
+
     var nextSnapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: awardResult.updatedCharacter,
       attributes: updatedAttributes,
       activities: updatedActivities,
       completions: updatedCompletions,
+      consecutiveSlips: 0,
+      isAuraFractured: false,
     );
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
     nextSnapshot = milestoneCheck.snapshot;
+
+    final statusTags = <String>[
+      if (wasFatigued) 'Fatigue cleared',
+      if (wasFractured) 'Aura stabilized',
+    ];
+    final tagSuffix = statusTags.isEmpty ? '' : ' (${statusTags.join(' · ')})';
 
     final newLogs = <ChronicleEntry>[
       ChronicleEntry(
@@ -940,7 +1006,7 @@ class AppController extends ChangeNotifier {
         type: ChronicleEventType.taskCompleted,
         title: activity.title,
         detail: partialProgressDetail ??
-            '+${awardResult.xpAwarded} XP · ${targetAttribute.name}${wasFatigued ? ' (Fatigue cleared)' : ''}',
+            '+${awardResult.xpAwarded} XP · ${targetAttribute.name}$tagSuffix',
         timestamp: now,
         attributeId: targetAttribute.id,
         xpDelta: awardResult.xpAwarded,
@@ -970,15 +1036,134 @@ class AppController extends ChangeNotifier {
       newlyUnlockedAuras: milestoneCheck.newAuras,
       fallbackNoticeTag: partialProgressDetail != null
           ? 'PROGRESS LOGGED'
-          : (wasFatigued ? 'FATIGUE CLEARED' : 'OBJECTIVE COMPLETED'),
+          : (wasFractured
+              ? 'AURA STABILIZED'
+              : (wasFatigued
+                  ? 'FATIGUE CLEARED'
+                  : (hadSlips ? 'MOMENTUM RESTORED' : 'OBJECTIVE COMPLETED'))),
       fallbackNoticeMessage: partialProgressDetail != null
           ? 'Objective progress updated.'
-          : (wasFatigued
-              ? 'Objective completed (50% Fatigue XP).'
-              : 'Objective completed.'),
+          : (wasFractured
+              ? 'Fractured Aura stabilized.'
+              : (wasFatigued
+                  ? 'Objective completed (50% Fatigue XP).'
+                  : 'Objective completed.')),
       fallbackNoticeDetail: partialProgressDetail ??
           '+${awardResult.xpAwarded} XP · ${targetAttribute.name} & Character',
       accentColor: targetAttribute.color,
+    );
+  }
+
+  /// Logs a direct manual XP slip on an attribute (triggered from the Stage 1
+  /// floating pill `−` button or a task with XP Loss penalty).
+  ///
+  /// Implements **Stacked / Escalating Slips (Fractured Aura)**:
+  /// - 1st consecutive slip: `1.0×` base penalty XP (allows real de-leveling)
+  /// - 2nd+ consecutive slip: `1.5×` escalated penalty XP + triggers temporary
+  ///   **Fractured Aura** until the next objective is completed.
+  Future<PenaltyOutcome> logDirectAttributePenalty({
+    required String attributeId,
+    required int baseXp,
+    String? reason,
+  }) async {
+    final now = DateTime.now();
+    final targetAttribute = attributeById(attributeId);
+    final preview = previewXpPenalty(attributeId: attributeId, baseXp: baseXp);
+    final deduction = _progressionService.deductExperience(
+      character: _snapshot.character,
+      attribute: targetAttribute,
+      xpPenalty: preview.effectiveXp,
+      timestamp: now,
+    );
+
+    final updatedAttributes = _snapshot.attributes.map((attr) {
+      return attr.id == targetAttribute.id ? deduction.updatedAttribute : attr;
+    }).toList();
+
+    final label =
+        (reason != null && reason.trim().isNotEmpty) ? reason.trim() : '${targetAttribute.name} Slip';
+    final multNote = preview.multiplier > 1.0
+        ? ' (${preview.multiplier.toStringAsFixed(1)}× Escalated · Fractured Aura)'
+        : '';
+
+    final logs = <ChronicleEntry>[
+      ChronicleEntry(
+        id: _generateId('chr'),
+        type: ChronicleEventType.penaltyLogged,
+        title: 'Penalty: $label',
+        detail: '-${deduction.xpDeducted} XP · ${targetAttribute.name}$multNote',
+        timestamp: now,
+        attributeId: targetAttribute.id,
+        xpDelta: -deduction.xpDeducted,
+      ),
+    ];
+
+    if (deduction.didAttributeDeLevel) {
+      logs.add(
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.levelDown,
+          title: '${targetAttribute.name} Level Decreased',
+          detail:
+              'LV. ${deduction.attributePreviousLevel} → LV. ${deduction.attributeNewLevel}',
+          timestamp: now,
+          attributeId: targetAttribute.id,
+        ),
+      );
+    }
+
+    if (deduction.didCharacterDeLevel) {
+      logs.add(
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.levelDown,
+          title: '${_snapshot.character.name} Level Decreased',
+          detail: deduction.didRankDrop
+              ? 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel} (${deduction.previousRankCode} → ${deduction.newRankCode})'
+              : 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel}',
+          timestamp: now,
+        ),
+      );
+    }
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: deduction.updatedCharacter,
+      attributes: updatedAttributes,
+      consecutiveSlips: preview.nextSlipCount,
+      isAuraFractured: preview.willFractureAura || _snapshot.isAuraFractured,
+      chronicleEntries: _prependChronicle(
+        _snapshot.chronicleEntries,
+        logs,
+      ),
+    );
+    await _persist();
+
+    final didDeLevel =
+        deduction.didAttributeDeLevel || deduction.didCharacterDeLevel;
+    final summary = preview.willFractureAura
+        ? '-${deduction.xpDeducted} XP (1.5×) · Fractured Aura active until next completion'
+        : (didDeLevel
+            ? '-${deduction.xpDeducted} XP · Level dropped (${targetAttribute.name} LV. ${deduction.attributeNewLevel})'
+            : '-${deduction.xpDeducted} XP deducted from ${targetAttribute.name}');
+
+    _pushNotice(
+      tag: preview.willFractureAura
+          ? 'AURA FRACTURED (1.5×)'
+          : (didDeLevel ? 'LEVEL DECREASED' : 'PENALTY LOGGED'),
+      message: label,
+      detail: summary,
+      accentColor: AppColors.danger,
+    );
+
+    return PenaltyOutcome(
+      attributeId: targetAttribute.id,
+      penaltyType: PenaltyType.xpLoss,
+      summary: summary,
+      xpDeducted: deduction.xpDeducted,
+      didDeLevel: didDeLevel,
+      triggeredFracturedAura: preview.willFractureAura,
+      multiplierApplied: preview.multiplier,
     );
   }
 
@@ -1001,96 +1186,15 @@ class AppController extends ChangeNotifier {
 
     switch (penaltyType) {
       case PenaltyType.xpLoss:
-        final penaltyAmount = (overrideXp ?? activity.penaltyXp).clamp(
-          ProgressionConfig.minActivityXp,
-          ProgressionConfig.maxActivityXp,
-        );
-        final deduction = _progressionService.deductExperience(
-          character: _snapshot.character,
-          attribute: targetAttribute,
-          xpPenalty: penaltyAmount,
-          timestamp: now,
-        );
-
-        final updatedAttributes = _snapshot.attributes.map((attr) {
-          return attr.id == targetAttribute.id
-              ? deduction.updatedAttribute
-              : attr;
-        }).toList();
-
-        final logs = <ChronicleEntry>[
-          ChronicleEntry(
-            id: _generateId('chr'),
-            type: ChronicleEventType.penaltyLogged,
-            title: 'Penalty: ${activity.title}',
-            detail: '-${deduction.xpDeducted} XP · ${targetAttribute.name}',
-            timestamp: now,
-            attributeId: targetAttribute.id,
-            xpDelta: -deduction.xpDeducted,
-          ),
-        ];
-
-        if (deduction.didAttributeDeLevel) {
-          logs.add(
-            ChronicleEntry(
-              id: _generateId('chr'),
-              type: ChronicleEventType.levelDown,
-              title: '${targetAttribute.name} Level Decreased',
-              detail:
-                  'LV. ${deduction.attributePreviousLevel} → LV. ${deduction.attributeNewLevel}',
-              timestamp: now,
-              attributeId: targetAttribute.id,
-            ),
-          );
-        }
-
-        if (deduction.didCharacterDeLevel) {
-          logs.add(
-            ChronicleEntry(
-              id: _generateId('chr'),
-              type: ChronicleEventType.levelDown,
-              title: '${_snapshot.character.name} Level Decreased',
-              detail: deduction.didRankDrop
-                  ? 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel} (${deduction.previousRankCode} → ${deduction.newRankCode})'
-                  : 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel}',
-              timestamp: now,
-            ),
-          );
-        }
-
-        _snapshot = _snapshot.copyWith(
-          lastModifiedAt: now,
-          character: deduction.updatedCharacter,
-          attributes: updatedAttributes,
-          chronicleEntries: _prependChronicle(
-            _snapshot.chronicleEntries,
-            logs,
-          ),
-        );
-        await _persist();
-
-        final didDeLevel =
-            deduction.didAttributeDeLevel || deduction.didCharacterDeLevel;
-        final summary = didDeLevel
-            ? '-${deduction.xpDeducted} XP · Level dropped (${targetAttribute.name} LV. ${deduction.attributeNewLevel})'
-            : '-${deduction.xpDeducted} XP deducted from ${targetAttribute.name}';
-
-        _pushNotice(
-          tag: didDeLevel ? 'LEVEL DECREASED' : 'PENALTY LOGGED',
-          message: activity.title,
-          detail: summary,
-          accentColor: AppColors.danger,
-        );
-
-        return PenaltyOutcome(
+        return logDirectAttributePenalty(
           attributeId: targetAttribute.id,
-          penaltyType: PenaltyType.xpLoss,
-          summary: summary,
-          xpDeducted: deduction.xpDeducted,
-          didDeLevel: didDeLevel,
+          baseXp: overrideXp ?? activity.penaltyXp,
+          reason: activity.title,
         );
 
       case PenaltyType.attributeFatigue:
+        final nextSlips = _snapshot.consecutiveSlips + 1;
+        final fractures = nextSlips >= 2;
         final updatedAttributes = _snapshot.attributes.map((attr) {
           if (attr.id != targetAttribute.id) return attr;
           return attr.copyWith(isFatigued: true, updatedAt: now);
@@ -1101,7 +1205,7 @@ class AppController extends ChangeNotifier {
           type: ChronicleEventType.penaltyLogged,
           title: 'Fatigue Debuff: ${activity.title}',
           detail:
-              '${targetAttribute.name} dimmed (-50% XP until next completion)',
+              '${targetAttribute.name} dimmed (-50% XP until next completion)${fractures ? ' · Fractured Aura' : ''}',
           timestamp: now,
           attributeId: targetAttribute.id,
         );
@@ -1109,6 +1213,8 @@ class AppController extends ChangeNotifier {
         _snapshot = _snapshot.copyWith(
           lastModifiedAt: now,
           attributes: updatedAttributes,
+          consecutiveSlips: nextSlips,
+          isAuraFractured: fractures || _snapshot.isAuraFractured,
           chronicleEntries: _prependChronicle(
             _snapshot.chronicleEntries,
             [log],
@@ -1119,7 +1225,7 @@ class AppController extends ChangeNotifier {
         final summary =
             '${targetAttribute.name} fatigued (-50% XP on next completion)';
         _pushNotice(
-          tag: 'ATTRIBUTE FATIGUED',
+          tag: fractures ? 'AURA FRACTURED' : 'ATTRIBUTE FATIGUED',
           message: activity.title,
           detail: summary,
           accentColor: AppColors.danger,
@@ -1129,9 +1235,12 @@ class AppController extends ChangeNotifier {
           attributeId: targetAttribute.id,
           penaltyType: PenaltyType.attributeFatigue,
           summary: summary,
+          triggeredFracturedAura: fractures,
         );
 
       case PenaltyType.streakReset:
+        final nextSlips = _snapshot.consecutiveSlips + 1;
+        final fractures = nextSlips >= 2;
         final currentStreak = streakDaysForActivity(activity.id);
         final savedBest = math.max(activity.bestStreak, currentStreak);
         final updatedActivity = activity.copyWith(
@@ -1156,6 +1265,8 @@ class AppController extends ChangeNotifier {
         _snapshot = _snapshot.copyWith(
           lastModifiedAt: now,
           activities: updatedActivities,
+          consecutiveSlips: nextSlips,
+          isAuraFractured: fractures || _snapshot.isAuraFractured,
           chronicleEntries: _prependChronicle(
             _snapshot.chronicleEntries,
             [log],
@@ -1167,7 +1278,7 @@ class AppController extends ChangeNotifier {
             ? 'Streak reset to 0 · Best ${savedBest}d preserved'
             : 'Streak reset to 0';
         _pushNotice(
-          tag: 'STREAK RESET',
+          tag: fractures ? 'AURA FRACTURED' : 'STREAK RESET',
           message: activity.title,
           detail: summary,
           accentColor: AppColors.danger,
@@ -1177,6 +1288,7 @@ class AppController extends ChangeNotifier {
           attributeId: targetAttribute.id,
           penaltyType: PenaltyType.streakReset,
           summary: summary,
+          triggeredFracturedAura: fractures,
         );
 
       case PenaltyType.none:

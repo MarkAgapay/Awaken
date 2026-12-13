@@ -25,6 +25,7 @@ class AttributeTaskOverlay extends StatefulWidget {
     required this.onExpandDrawer,
     required this.onCollapseDrawer,
     required this.onQuickCreateTask,
+    required this.onQuickLogSlip,
     required this.onCustomizeAttribute,
     required this.onCompleteActivity,
     required this.onLogPenalty,
@@ -41,6 +42,7 @@ class AttributeTaskOverlay extends StatefulWidget {
   final VoidCallback onExpandDrawer;
   final VoidCallback onCollapseDrawer;
   final VoidCallback onQuickCreateTask;
+  final VoidCallback onQuickLogSlip;
   final VoidCallback onCustomizeAttribute;
   final Future<void> Function(Activity activity) onCompleteActivity;
   final Future<void> Function(Activity activity) onLogPenalty;
@@ -99,7 +101,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
           child: Container(
             padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
             decoration: BoxDecoration(
-              color: AppColors.surfaceRpg.withValues(alpha: 0.84),
+              color: AppColors.surfaceRpg.withValues(alpha: 0.86),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: accent.withValues(alpha: 0.6),
@@ -113,41 +115,38 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                 ),
               ],
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                // Attribute icon badge
-                InkWell(
-                  onTap: widget.onCustomizeAttribute,
-                  borderRadius: BorderRadius.circular(11),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.55),
+                // Top Row: Attribute Icon + Full Name/Level + [−] Slip & [+] Add
+                Row(
+                  children: [
+                    InkWell(
+                      onTap: widget.onCustomizeAttribute,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Icon(
+                          AttributeIcons.resolve(attr.iconKey),
+                          size: 18,
+                          color: accent,
+                        ),
                       ),
                     ),
-                    child: Icon(
-                      AttributeIcons.resolve(attr.iconKey),
-                      size: 19,
-                      color: accent,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-
-                // Attribute name, level, and mini XP progress bar
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onCustomizeAttribute,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onCustomizeAttribute,
+                        child: Row(
                           children: [
                             Flexible(
                               child: Text(
@@ -164,100 +163,141 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                             Text(
                               'LV.${attr.level}',
                               style: AppTypography.statValue.copyWith(
-                                fontSize: 11,
+                                fontSize: 11.5,
                                 color: accent,
                               ),
                             ),
                             const SizedBox(width: 4),
-                            Icon(
+                            const Icon(
                               Icons.edit_outlined,
                               size: 12,
                               color: AppColors.textMuted,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 5),
-                        GlowProgressBar(
-                          progress: progress,
-                          color: accent,
-                          height: 4.5,
-                          showGlow: true,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          attr.isFatigued
-                              ? '${attr.currentXp} / $xpToNext XP · FATIGUED (-50%)'
-                              : '${attr.currentXp} / $xpToNext XP',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.caption.copyWith(
-                            fontSize: 9.5,
-                            color: attr.isFatigued
-                                ? AppColors.danger
-                                : AppColors.textSecondary,
-                            fontWeight: attr.isFatigued
-                                ? FontWeight.w700
-                                : FontWeight.w400,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+
+                    // Subtle '−' (Log Slip / Penalty) button beside '+' (Option A)
+                    Material(
+                      color: AppColors.danger.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        key: const ValueKey('stage1_penalty_button'),
+                        onTap: widget.onQuickLogSlip,
+                        borderRadius: BorderRadius.circular(9),
+                        child: Tooltip(
+                          message: 'Log Slip / Penalty',
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: AppColors.danger.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.remove_rounded,
+                              size: 18,
+                              color: AppColors.danger,
+                            ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
+                    const SizedBox(width: 6),
 
-                const SizedBox(width: 8),
-
-                // Tasks (count) button to expand Stage 2 drawer
-                Material(
-                  color: accent.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(11),
-                  child: InkWell(
-                    key: const ValueKey('stage1_tasks_button'),
-                    onTap: widget.onExpandDrawer,
-                    borderRadius: BorderRadius.circular(11),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.65),
-                        ),
-                      ),
-                      child: Text(
-                        'Tasks (${activeTasks.length})',
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
+                    // Quick '+' button to create a task with active attribute pre-selected
+                    Material(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        key: const ValueKey('stage1_add_button'),
+                        onTap: widget.onQuickCreateTask,
+                        borderRadius: BorderRadius.circular(9),
+                        child: const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Icon(
+                            Icons.add_rounded,
+                            size: 19,
+                            color: AppColors.abyss,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
 
-                const SizedBox(width: 6),
+                const SizedBox(height: 8),
 
-                // Quick '+' button to create a task with active attribute pre-selected
-                Material(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(11),
-                  child: InkWell(
-                    key: const ValueKey('stage1_add_button'),
-                    onTap: widget.onQuickCreateTask,
-                    borderRadius: BorderRadius.circular(11),
-                    child: const SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Icon(
-                        Icons.add_rounded,
-                        size: 21,
-                        color: AppColors.abyss,
+                // Bottom Row: Mini XP Bar + XP caption + Tasks (count) button
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GlowProgressBar(
+                            progress: progress,
+                            color: accent,
+                            height: 4.5,
+                            showGlow: true,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            attr.isFatigued
+                                ? '${attr.currentXp} / $xpToNext XP · FATIGUED (-50%)'
+                                : '${attr.currentXp} / $xpToNext XP',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 9.5,
+                              color: attr.isFatigued
+                                  ? AppColors.danger
+                                  : AppColors.textSecondary,
+                              fontWeight: attr.isFatigued
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Material(
+                      color: accent.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        key: const ValueKey('stage1_tasks_button'),
+                        onTap: widget.onExpandDrawer,
+                        borderRadius: BorderRadius.circular(9),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          child: Text(
+                            'Tasks (${activeTasks.length})',
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

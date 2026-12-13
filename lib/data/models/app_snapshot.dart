@@ -31,10 +31,12 @@ class AppSnapshot {
     required this.dailyDirective,
     required this.totalFocusMinutes,
     required this.dailyDirectivesCleared,
+    this.consecutiveSlips = 0,
+    this.isAuraFractured = false,
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 9;
+  static const int currentSchemaVersion = 10;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -51,6 +53,8 @@ class AppSnapshot {
   final DailyDirectiveState dailyDirective;
   final int totalFocusMinutes;
   final int dailyDirectivesCleared;
+  final int consecutiveSlips;
+  final bool isAuraFractured;
   final SystemSettings settings;
 
   factory AppSnapshot.initial({DateTime? now}) {
@@ -71,6 +75,8 @@ class AppSnapshot {
       dailyDirective: DailyDirectiveState.forDate(timestamp),
       totalFocusMinutes: 0,
       dailyDirectivesCleared: 0,
+      consecutiveSlips: 0,
+      isAuraFractured: false,
       settings: const SystemSettings(),
     );
   }
@@ -90,6 +96,8 @@ class AppSnapshot {
     DailyDirectiveState? dailyDirective,
     int? totalFocusMinutes,
     int? dailyDirectivesCleared,
+    int? consecutiveSlips,
+    bool? isAuraFractured,
     SystemSettings? settings,
   }) {
     return AppSnapshot(
@@ -109,6 +117,8 @@ class AppSnapshot {
       totalFocusMinutes: totalFocusMinutes ?? this.totalFocusMinutes,
       dailyDirectivesCleared:
           dailyDirectivesCleared ?? this.dailyDirectivesCleared,
+      consecutiveSlips: consecutiveSlips ?? this.consecutiveSlips,
+      isAuraFractured: isAuraFractured ?? this.isAuraFractured,
       settings: settings ?? this.settings,
     );
   }
@@ -130,6 +140,8 @@ class AppSnapshot {
       'dailyDirective': dailyDirective.toJson(),
       'totalFocusMinutes': totalFocusMinutes,
       'dailyDirectivesCleared': dailyDirectivesCleared,
+      'consecutiveSlips': consecutiveSlips,
+      'isAuraFractured': isAuraFractured,
       'settings': settings.toJson(),
     };
   }
@@ -265,6 +277,8 @@ class AppSnapshot {
       totalFocusMinutes: (json['totalFocusMinutes'] as num?)?.toInt() ?? 0,
       dailyDirectivesCleared:
           (json['dailyDirectivesCleared'] as num?)?.toInt() ?? 0,
+      consecutiveSlips: (json['consecutiveSlips'] as num?)?.toInt() ?? 0,
+      isAuraFractured: json['isAuraFractured'] as bool? ?? false,
       settings:
           SystemSettings.fromJson(json['settings'] as Map<String, dynamic>?),
     );

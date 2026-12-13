@@ -18,6 +18,7 @@ import 'widgets/attribute_footer_dock.dart';
 import 'widgets/attribute_task_overlay.dart';
 import 'widgets/customize_attribute_sheet.dart';
 import 'widgets/edit_character_dialog.dart';
+import 'widgets/log_slip_sheet.dart';
 import 'widgets/progression_hub_sheet.dart';
 import 'widgets/radar_chronicle_modal.dart';
 
@@ -129,91 +130,19 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
   Future<void> _handleLogPenalty(
     BuildContext context,
-    Activity activity,
+    Activity? activity,
     CharacterAttribute attr,
   ) async {
-    final controller = AppScope.read(context);
-    if (activity.hasPenalty) {
-      _triggerPenaltyFlicker(attr);
-      await controller.logActivityPenalty(activity.id);
-      return;
-    }
-
-    // For activities with PenaltyType.none triggered via overflow menu, let user pick
-    final chosen = await showModalBottomSheet<PenaltyType>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      builder: (sheetContext) {
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'LOG MANUAL SLIP · ${attr.name.toUpperCase()}',
-                  style: AppTypography.systemTag.copyWith(color: AppColors.danger),
-                ),
-                const SizedBox(height: 6),
-                Text(activity.title, style: AppTypography.titleLarge),
-                const SizedBox(height: 4),
-                Text(
-                  'Choose a consequence for this miss, or cancel to leave it unpenalized.',
-                  style: AppTypography.bodySmall,
-                ),
-                const SizedBox(height: 14),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    Icons.trending_down_rounded,
-                    color: AppColors.danger,
-                  ),
-                  title: Text('Attribute XP Loss (-${activity.penaltyXp} XP)'),
-                  subtitle: const Text(
-                    'Deducts XP and may de-level attribute & character.',
-                    style: AppTypography.bodySmall,
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(PenaltyType.xpLoss),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    Icons.bolt_outlined,
-                    color: AppColors.warning,
-                  ),
-                  title: const Text('Attribute Fatigue Debuff'),
-                  subtitle: const Text(
-                    'Dims anatomical glow & halves XP on next completion.',
-                    style: AppTypography.bodySmall,
-                  ),
-                  onTap: () => Navigator.of(sheetContext)
-                      .pop(PenaltyType.attributeFatigue),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(
-                    Icons.restart_alt_rounded,
-                    color: AppColors.iceBlue,
-                  ),
-                  title: const Text('Streak Reset'),
-                  subtitle: const Text(
-                    'Resets active streak to 0 while keeping best record.',
-                    style: AppTypography.bodySmall,
-                  ),
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop(PenaltyType.streakReset),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+      isScrollControlled: true,
+      builder: (_) => LogSlipSheet(
+        attribute: attr,
+        activity: activity,
+      ),
     );
-
-    if (chosen != null && mounted) {
+    if (confirmed == true && mounted) {
       _triggerPenaltyFlicker(attr);
-      await controller.logActivityPenalty(activity.id, overrideType: chosen);
     }
   }
 
@@ -368,6 +297,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                         shockwaveSlot: _shockwaveSlot,
                         penaltyTrigger: _penaltyTrigger,
                         penaltySlot: _penaltySlot,
+                        isAuraFractured: controller.isAuraFractured,
                         onCharacterTap: () {
                           if (_isDrawerExpanded) {
                             setState(() => _isDrawerExpanded = false);
@@ -480,10 +410,42 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                     const SizedBox(height: 6),
                                     GlowProgressBar(
                                       progress: charProgress,
-                                      color: auraColor,
+                                      color: controller.isAuraFractured
+                                          ? AppColors.danger
+                                          : auraColor,
                                       height: 3.5,
                                       showGlow: false,
                                     ),
+                                    if (controller.isAuraFractured) ...[
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.danger
+                                              .withValues(alpha: 0.16),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: AppColors.danger
+                                                .withValues(alpha: 0.65),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'FRACTURED AURA · 1.5× SLIP',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.caption.copyWith(
+                                            fontSize: 9,
+                                            color: AppColors.danger,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -538,6 +500,11 @@ class _CharacterScreenState extends State<CharacterScreen> {
                         context,
                         initialAttributeId: selectedAttribute.id,
                       ),
+                      onQuickLogSlip: () => _handleLogPenalty(
+                        context,
+                        null,
+                        selectedAttribute,
+                      ),
                       onCustomizeAttribute: () => _showCustomizeAttributeSheet(
                         context,
                         selectedAttribute,
@@ -587,8 +554,9 @@ class _CharacterScreenState extends State<CharacterScreen> {
   }
 
   void _showEditIdentityDialog(BuildContext context) {
-    showDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (_) => const EditCharacterDialog(),
     );
   }

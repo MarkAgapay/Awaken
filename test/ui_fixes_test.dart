@@ -238,13 +238,17 @@ void main() {
     expect(controller.attributeByKey('strength').level, 2);
     expect(controller.character.level, 2);
 
-    // 2. Apply XP penalty large enough to de-level both Attribute & Character
-    final outcome = await controller.logActivityPenalty(
+    // 2. 1st slip = 1.0x base penalty -> de-levels Attribute & Character
+    final firstSlip = await controller.logActivityPenalty(
       'act_xp_pen',
       overrideType: PenaltyType.xpLoss,
       overrideXp: 100,
     );
-    expect(outcome?.didDeLevel, isTrue);
+    expect(firstSlip?.didDeLevel, isTrue);
+    expect(firstSlip?.multiplierApplied, 1.0);
+    expect(firstSlip?.triggeredFracturedAura, isFalse);
+    expect(controller.consecutiveSlips, 1);
+    expect(controller.isAuraFractured, isFalse);
     expect(controller.attributeByKey('strength').level, 1);
     expect(controller.attributeByKey('strength').currentXp, 40);
     expect(controller.character.level, 1);
@@ -258,7 +262,20 @@ void main() {
       isTrue,
     );
 
-    // 3. Floor check: deducting huge XP never drops below Level 1 / 0 XP
+    // 3. 2nd consecutive slip = 1.5x escalated XP loss + triggers Fractured Aura!
+    final secondSlip = await controller.logDirectAttributePenalty(
+      attributeId: 'attr_strength',
+      baseXp: 20, // 20 * 1.5 = 30 XP deducted (40 -> 10)
+      reason: 'Missed second session',
+    );
+    expect(secondSlip.multiplierApplied, 1.5);
+    expect(secondSlip.xpDeducted, 30);
+    expect(secondSlip.triggeredFracturedAura, isTrue);
+    expect(controller.consecutiveSlips, 2);
+    expect(controller.isAuraFractured, isTrue);
+    expect(controller.attributeByKey('strength').currentXp, 10);
+
+    // 4. Floor check: deducting huge XP never drops below Level 1 / 0 XP
     await controller.logActivityPenalty(
       'act_xp_pen',
       overrideType: PenaltyType.xpLoss,
@@ -269,14 +286,19 @@ void main() {
     expect(controller.character.level, 1);
     expect(controller.character.currentXp, 0);
 
-    // 4. Fatigue debuff dims attribute, halves next XP, then clears
+    // 5. Completing any task stabilizes Fractured Aura and resets consecutive slips
+    await controller.completeActivity('act_xp_pen');
+    expect(controller.consecutiveSlips, 0);
+    expect(controller.isAuraFractured, isFalse);
+
+    // 6. Fatigue debuff dims attribute, halves next XP, then clears
     await controller.logActivityPenalty('act_fatigue');
     expect(controller.attributeByKey('intelligence').isFatigued, isTrue);
     await controller.completeActivity('act_fatigue'); // 40 XP * 0.5 = 20 XP
     expect(controller.attributeByKey('intelligence').isFatigued, isFalse);
     expect(controller.attributeByKey('intelligence').currentXp, 20);
 
-    // 5. Streak reset zeroes active streak while preserving best streak (3d)
+    // 7. Streak reset zeroes active streak while preserving best streak (3d)
     expect(controller.streakDaysForActivity('act_streak'), 3);
     await controller.logActivityPenalty('act_streak');
     expect(controller.streakDaysForActivity('act_streak'), 0);
@@ -395,11 +417,19 @@ void main() {
       expect(find.byKey(const ValueKey('dock_attr_achievement')), findsOneWidget);
       expect(find.text('STR 1'), findsOneWidget);
 
-      // Stage 1: Tap Strength slot -> Floating HUD pill appears with Tasks (1) and +
+      // Stage 1: Tap Strength slot -> Floating HUD pill appears with Tasks (1), '-' slip & '+' add
       await tester.tap(find.byKey(const ValueKey('dock_attr_strength')));
       await tester.pumpAndSettle();
       expect(find.text('Tasks (1)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stage1_penalty_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('stage1_add_button')), findsOneWidget);
+
+      // Verify Option A Stage 1 '-' button opens Impact Preview modal cleanly
+      await tester.tap(find.byKey(const ValueKey('stage1_penalty_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('IMPACT PREVIEW'), findsOneWidget);
+      await tester.tap(find.text('CANCEL'));
+      await tester.pumpAndSettle();
 
       // Stage 2: Tap Tasks (1) -> Translucent task drawer expands showing task & '-' penalty button
       await tester.tap(find.byKey(const ValueKey('stage1_tasks_button')));
@@ -424,17 +454,34 @@ void main() {
       expect(find.byKey(const ValueKey('stage1_tasks_button')), findsNothing);
       expect(find.byKey(const ValueKey('stage2_collapse_button')), findsNothing);
 
-      // Tap the central anatomical character model -> opens Status Radar & Chronicle modal
+      // Tap the central anatomical character model -> opens Status Radar & fixed-height Chronicle modal
       await tester.tap(find.byKey(const ValueKey('anatomical_character_hitbox')));
       await tester.pumpAndSettle();
       expect(find.text('Radar & Log'), findsOneWidget);
       expect(find.text('ATTRIBUTE RESONANCE'), findsOneWidget);
       expect(find.text('SYSTEM CHRONICLE'), findsOneWidget);
+      expect(find.byKey(const ValueKey('system_chronicle_scrollbox')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('system_chronicle_scrollbox'))).height,
+        lessThanOrEqualTo(220.5),
+      );
       expect(find.text('Push-up Session'), findsOneWidget);
       await tester.tap(find.text('Analytics'));
       await tester.pumpAndSettle();
       expect(find.text('7-Day Progression Log'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // Tap Top-Left Identity HUD -> opens compact Profile Customization sheet (Titles | Crests)
+      await tester.tap(find.byKey(const ValueKey('top_left_identity_hud')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('profile_tab_titles')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_tab_crests')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_title_search')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('profile_tab_crests')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hex Sentinel'), findsOneWidget);
+      await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
 
       // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly

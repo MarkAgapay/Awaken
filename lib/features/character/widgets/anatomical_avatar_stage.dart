@@ -68,6 +68,7 @@ class AnatomicalAvatarStage extends StatefulWidget {
     this.shockwaveSlot,
     this.penaltyTrigger = 0,
     this.penaltySlot,
+    this.isAuraFractured = false,
     this.onCharacterTap,
   });
 
@@ -117,6 +118,10 @@ class AnatomicalAvatarStage extends StatefulWidget {
   /// Monotonically increasing counter that fires the red penalty flicker/dim pulse.
   final int penaltyTrigger;
   final int? penaltySlot;
+
+  /// When true (after 2+ consecutive slips), ambient aura particles & rim
+  /// flicker crimson until the player completes a task to stabilize.
+  final bool isAuraFractured;
 
   /// Called when the user taps directly on the centered anatomical figure.
   final VoidCallback? onCharacterTap;
@@ -347,6 +352,7 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
                         shockwaveColor: widget.shockwaveColor ?? _displayedColor,
                         shockwaveProgress: shockwaveProgress,
                         penaltyProgress: penaltyProgress,
+                        isAuraFractured: widget.isAuraFractured,
                         ambientPool: _ambientPool,
                         burstPool: _burstPool,
                         effectsEnabled: widget.settings.visualEffectsEnabled,
@@ -381,6 +387,7 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
                           shockwaveProgress: shockwaveProgress,
                           penaltySlot: _activePenaltySlot ?? _displayedSlot,
                           penaltyProgress: penaltyProgress,
+                          isAuraFractured: widget.isAuraFractured,
                           effectsEnabled: widget.settings.visualEffectsEnabled,
                           animateBreath: _animateAmbient,
                         ),
@@ -412,6 +419,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
     required this.shockwaveColor,
     required this.shockwaveProgress,
     required this.penaltyProgress,
+    required this.isAuraFractured,
     required this.ambientPool,
     required this.burstPool,
     required this.effectsEnabled,
@@ -429,6 +437,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
   final Color shockwaveColor;
   final double shockwaveProgress;
   final double penaltyProgress;
+  final bool isAuraFractured;
   final List<_ParticleSeed> ambientPool;
   final List<_ParticleSeed> burstPool;
   final bool effectsEnabled;
@@ -462,13 +471,22 @@ class _AuraAndParticlesPainter extends CustomPainter {
           1.0 - Curves.easeInOut.transform((shockwaveProgress - 0.22) / 0.78);
     }
 
-    // Shift aura primary tint smoothly toward the selected attribute color
-    final primary = selectionMix > 0.01
+    // Shift aura primary tint smoothly toward the selected attribute color,
+    // or flicker crimson when Fractured Aura is active from consecutive slips.
+    var primary = selectionMix > 0.01
         ? Color.lerp(aura.accentColor, selectedColor, 0.52 * selectionMix)!
         : aura.accentColor;
-    final secondary = selectionMix > 0.01
+    var secondary = selectionMix > 0.01
         ? Color.lerp(aura.secondaryColor, selectedColor, 0.32 * selectionMix)!
         : aura.secondaryColor;
+
+    final fractureFlicker = isAuraFractured
+        ? (0.55 + 0.45 * math.sin(cycle * math.pi * 12).abs())
+        : 0.0;
+    if (isAuraFractured) {
+      primary = Color.lerp(primary, AppColors.danger, 0.65 * fractureFlicker)!;
+      secondary = Color.lerp(secondary, const Color(0xFFFF2E4C), 0.72)!;
+    }
 
     final stageCenter = Offset(cx, topY + u * 44);
     final backdropRadius = u * (38 + powerScale * 12 + 1.8 * breath + shockSurge * 9);
@@ -565,7 +583,13 @@ class _AuraAndParticlesPainter extends CustomPainter {
       final px = xBase + xSway;
       final py = baseY - (rawPhase * u * 94);
 
-      final color = seed.useSecondary ? secondary : primary;
+      final color = isAuraFractured && (i.isEven || fractureFlicker > 0.7)
+          ? Color.lerp(
+              seed.useSecondary ? secondary : primary,
+              AppColors.danger,
+              0.78,
+            )!
+          : (seed.useSecondary ? secondary : primary);
       final alpha =
           (fade * (0.28 + powerScale * 0.56) * penaltyDim).clamp(0.0, 0.94);
 
@@ -820,6 +844,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
         oldDelegate.selectedColor != selectedColor ||
         oldDelegate.shockwaveProgress != shockwaveProgress ||
         oldDelegate.penaltyProgress != penaltyProgress ||
+        oldDelegate.isAuraFractured != isAuraFractured ||
         oldDelegate.effectsEnabled != effectsEnabled;
   }
 }
@@ -842,6 +867,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
     required this.shockwaveProgress,
     required this.penaltySlot,
     required this.penaltyProgress,
+    required this.isAuraFractured,
     required this.effectsEnabled,
     required this.animateBreath,
   });
@@ -859,6 +885,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
   final double shockwaveProgress;
   final int? penaltySlot;
   final double penaltyProgress;
+  final bool isAuraFractured;
   final bool effectsEnabled;
   final bool animateBreath;
 
@@ -899,10 +926,15 @@ class _AnatomicalFigurePainter extends CustomPainter {
           1.0 - Curves.easeInOut.transform((shockwaveProgress - 0.24) / 0.76);
     }
 
-    // Active tint blends Aura with selected attribute subtly
-    final activeRimTint = selectionMix > 0.01
+    // Active tint blends Aura with selected attribute subtly (or crimson when fractured)
+    var activeRimTint = selectionMix > 0.01
         ? Color.lerp(aura.accentColor, selectedColor, 0.42 * selectionMix)!
         : aura.accentColor;
+    if (isAuraFractured) {
+      final fracPulse = 0.45 + 0.45 * math.sin(cycle * math.pi * 10).abs();
+      activeRimTint =
+          Color.lerp(activeRimTint, AppColors.danger, 0.62 * fracPulse)!;
+    }
 
     // Average attribute level drives baseline meridian network vitality
     final avgLevel = slotAttributes.isEmpty
@@ -1605,6 +1637,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
         oldDelegate.selectionMix != selectionMix ||
         oldDelegate.shockwaveProgress != shockwaveProgress ||
         oldDelegate.penaltyProgress != penaltyProgress ||
+        oldDelegate.isAuraFractured != isAuraFractured ||
         oldDelegate.effectsEnabled != effectsEnabled ||
         oldDelegate.slotAttributes != slotAttributes;
   }
