@@ -431,8 +431,9 @@ void main() {
       final nameRect = tester.getRect(nameFinder);
       final titleRect = tester.getRect(titleFinder);
       final xpBarRect = tester.getRect(xpBarFinder);
-      expect(avatarRect.left, greaterThanOrEqualTo(nameRect.right));
-      expect(avatarRect.left, greaterThanOrEqualTo(titleRect.right));
+      // Avatar sits to the LEFT of Name/Title and ABOVE the full-width EXP bar
+      expect(avatarRect.right, lessThanOrEqualTo(nameRect.left));
+      expect(avatarRect.right, lessThanOrEqualTo(titleRect.left));
       expect(avatarRect.bottom, lessThanOrEqualTo(xpBarRect.top));
 
       expect(find.byKey(const ValueKey('hud_radar_button')), findsNothing);
@@ -460,19 +461,41 @@ void main() {
       expect(find.text('Push-up Session'), findsOneWidget);
       expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsOneWidget);
       expect(find.byKey(const ValueKey('task_check_act_str_1')), findsNothing);
+      expect(find.text('Direct Penalty'), findsOneWidget);
 
-      // Tapping left minus (−) indicator opens Log Slip Impact Preview cleanly
+      // Penalty Mode overflow menu (⋮) hides Focus Chamber & Log Penalty, keeping Edit & Delete
+      await tester.tap(find.byKey(const ValueKey('task_menu_act_str_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Focus Chamber'), findsNothing);
+      expect(find.textContaining('Log Penalty'), findsNothing);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      // Dismiss popup menu
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Tapping left minus (−) indicator opens Log Penalty Impact Preview cleanly
       await tester.tap(find.byKey(const ValueKey('task_penalty_act_str_1')));
       await tester.pumpAndSettle();
       expect(find.text('IMPACT PREVIEW'), findsOneWidget);
+      expect(find.text('Log Penalty: Push-up Session'), findsOneWidget);
       await tester.tap(find.text('CANCEL'));
       await tester.pumpAndSettle();
 
-      // Switch Phase 2 toggle back to + (Reward Mode) -> restores left completion checkbox
+      // Switch Phase 2 toggle back to + (Reward Mode) -> restores left checkbox & full ⋮ menu
       await tester.tap(find.byKey(const ValueKey('stage2_mode_reward')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('task_check_act_str_1')), findsOneWidget);
       expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('task_menu_act_str_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Focus Chamber'), findsOneWidget);
+      expect(find.text('Log Penalty (XP Loss)'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
       // Complete task -> awards XP & triggers shockwave fade-out then restore
       await tester.tap(find.byKey(const ValueKey('task_check_act_str_1')));

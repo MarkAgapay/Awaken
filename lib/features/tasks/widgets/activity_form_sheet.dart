@@ -466,7 +466,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Slip Penalty: ${_selectedPenaltyType == PenaltyType.xpLoss ? '-${_penaltyXpController.text.trim().isEmpty ? ProgressionConfig.defaultActivityXp : _penaltyXpController.text.trim()} XP' : _selectedPenaltyType.shortLabel}',
+                                  'Penalty Rule: ${_selectedPenaltyType == PenaltyType.xpLoss ? '-${_penaltyXpController.text.trim().isEmpty ? ProgressionConfig.defaultActivityXp : _penaltyXpController.text.trim()} XP' : _selectedPenaltyType.shortLabel}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.titleSmall.copyWith(
@@ -478,7 +478,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                                   ),
                                 ),
                                 Text(
-                                  'Optional de-leveling & 1.5× Fractured Aura on slips',
+                                  'Optional de-leveling & 1.5× Fractured Aura on penalties',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.caption.copyWith(
@@ -1065,7 +1065,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
 
                                 // Optional Manual Penalty Rule
                                 Text(
-                                  'MANUAL SLIP PENALTY (OPTIONAL)',
+                                  'MANUAL PENALTY (OPTIONAL)',
                                   style: AppTypography.caption.copyWith(
                                     letterSpacing: 1.1,
                                     color: AppColors.textSecondary,
@@ -1073,7 +1073,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Trigger manually via the − button if you slip or miss this objective.',
+                                  'Trigger manually via Penalty Mode (−) if you miss this objective.',
                                   style: AppTypography.caption.copyWith(
                                     fontSize: 10.5,
                                     color: AppColors.textMuted,

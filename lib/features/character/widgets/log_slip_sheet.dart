@@ -167,8 +167,8 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                 const SizedBox(height: 2),
                 Text(
                   _selectedActivity != null
-                      ? 'Log Slip: ${_selectedActivity!.title}'
-                      : 'Log Manual Slip',
+                      ? 'Log Penalty: ${_selectedActivity!.title}'
+                      : 'Log Manual Penalty',
                   style: AppTypography.titleLarge,
                 ),
                 const SizedBox(height: 10),
@@ -206,8 +206,8 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                       Expanded(
                         child: Text(
                           preview.willFractureAura
-                              ? 'Consecutive Slip #${preview.nextSlipCount}: Escalates XP loss to 1.5× and activates Fractured Aura (crimson flicker) until you complete a task.'
-                              : '1st Slip (1.0× base penalty). A 2nd consecutive slip without completing a task escalates to 1.5× XP loss & Fractured Aura.',
+                              ? 'Consecutive Penalty #${preview.nextSlipCount}: Escalates XP loss to 1.5× and activates Fractured Aura (crimson flicker) until you complete a task.'
+                              : '1st Penalty (1.0× base penalty). A 2nd consecutive penalty without completing a task escalates to 1.5× XP loss & Fractured Aura.',
                           style: AppTypography.caption.copyWith(
                             fontSize: 10.8,
                             color: AppColors.textPrimary,
@@ -236,7 +236,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                       scrollDirection: Axis.horizontal,
                       children: [
                         ChoiceChip(
-                          label: const Text('Direct Slip'),
+                          label: const Text('Direct Penalty'),
                           selected: _selectedActivity == null,
                           onSelected: (_) {
                             setState(() {
@@ -470,7 +470,7 @@ class _LogSlipSheetState extends State<LogSlipSheet> {
                         onPressed: _confirmPenalty,
                         child: Text(
                           isNonXpTaskPenalty
-                              ? 'CONFIRM SLIP'
+                              ? 'CONFIRM PENALTY'
                               : 'LOG -${preview.effectiveXp} XP',
                           style: const TextStyle(
                             color: AppColors.danger,

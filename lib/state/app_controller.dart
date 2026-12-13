@@ -1082,8 +1082,9 @@ class AppController extends ChangeNotifier {
       return attr.id == targetAttribute.id ? deduction.updatedAttribute : attr;
     }).toList();
 
-    final label =
-        (reason != null && reason.trim().isNotEmpty) ? reason.trim() : '${targetAttribute.name} Slip';
+    final label = (reason != null && reason.trim().isNotEmpty)
+        ? reason.trim()
+        : '${targetAttribute.name} Penalty';
     final multNote = preview.multiplier > 1.0
         ? ' (${preview.multiplier.toStringAsFixed(1)}× Escalated · Fractured Aura)'
         : '';

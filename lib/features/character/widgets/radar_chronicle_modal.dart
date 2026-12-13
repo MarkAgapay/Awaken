@@ -307,7 +307,7 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
                                         padding: const EdgeInsets.all(16),
                                         child: Text(
                                           allChronicle.isEmpty
-                                              ? 'No events logged yet. Complete objectives or log slips to populate your Chronicle.'
+                                              ? 'No events logged yet. Complete objectives or log penalties to populate your Chronicle.'
                                               : 'No matching entries in this filter.',
                                           textAlign: TextAlign.center,
                                           style: AppTypography.bodySmall,

@@ -354,11 +354,25 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    // Top Row: Name/Level/Rank/Title (left) + Profile Picture (top-right)
+                                    // Top Row: Profile Picture (left) + Name/Level/Rank/Title (right)
                                     Row(
                                       crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                          CrossAxisAlignment.center,
                                       children: [
+                                        ProfileAvatar(
+                                          key: const ValueKey(
+                                            'home_profile_avatar',
+                                          ),
+                                          name: character.name,
+                                          imageBase64:
+                                              character.profileImageBase64,
+                                          accentColor:
+                                              controller.isAuraFractured
+                                                  ? AppColors.danger
+                                                  : auraColor,
+                                          size: 42,
+                                        ),
+                                        const SizedBox(width: 9),
                                         Expanded(
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
@@ -419,7 +433,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                                   ),
                                                 ],
                                               ),
-                                              const SizedBox(height: 3),
+                                              const SizedBox(height: 2.5),
                                               Text(
                                                 rankLabel,
                                                 maxLines: 1,
@@ -431,7 +445,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                                   color: auraColor,
                                                 ),
                                               ),
-                                              const SizedBox(height: 2),
+                                              const SizedBox(height: 1.5),
                                               Text(
                                                 character.activeTitle,
                                                 maxLines: 1,
@@ -447,24 +461,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                             ],
                                           ),
                                         ),
-                                        const SizedBox(width: 9),
-                                        ProfileAvatar(
-                                          key: const ValueKey(
-                                            'home_profile_avatar',
-                                          ),
-                                          name: character.name,
-                                          imageBase64:
-                                              character.profileImageBase64,
-                                          accentColor:
-                                              controller.isAuraFractured
-                                                  ? AppColors.danger
-                                                  : auraColor,
-                                          size: 42,
-                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 7),
-                                    // Full-width Progress / EXP Bar below text & avatar
+                                    // Full-width Progress / EXP Bar anchored cleanly below avatar & identity
                                     GlowProgressBar(
                                       progress: charProgress,
                                       color: controller.isAuraFractured
@@ -491,7 +491,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                           ),
                                         ),
                                         child: Text(
-                                          'FRACTURED AURA · 1.5× SLIP',
+                                          'FRACTURED AURA · 1.5× PENALTY',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: AppTypography.caption.copyWith(

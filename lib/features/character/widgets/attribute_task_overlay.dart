@@ -547,7 +547,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                 child: Text(
                                   controller.consecutiveSlips >= 1
                                       ? 'PENALTY MODE (1.5× FRACTURED) · Tap − on a task to penalize'
-                                      : 'PENALTY MODE · Tap − on a task to log a slip',
+                                      : 'PENALTY MODE · Tap − on a task to apply penalty',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.caption.copyWith(
@@ -569,7 +569,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                 ),
                                 onPressed: widget.onQuickLogSlip,
                                 child: const Text(
-                                  'Direct Slip',
+                                  'Direct Penalty',
                                   style: TextStyle(
                                     fontSize: 10.5,
                                     color: AppColors.danger,
@@ -607,7 +607,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                       child: Center(
                                         child: Text(
                                           penaltyMode
-                                              ? 'No active ${attr.name} objectives. Use "Direct Slip" above to log a slip.'
+                                              ? 'No active ${attr.name} objectives. Use "Direct Penalty" above to log a penalty.'
                                               : 'All active ${attr.name} objectives cleared.',
                                           textAlign: TextAlign.center,
                                           style: AppTypography.bodySmall,
@@ -740,7 +740,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
           const SizedBox(height: 4),
           Text(
             penaltyMode
-                ? 'Log a direct $attrName XP slip or add a new objective first.'
+                ? 'Log a direct $attrName XP penalty or add a new objective first.'
                 : 'Register a habit or task to begin charging this attribute.',
             textAlign: TextAlign.center,
             style: AppTypography.caption.copyWith(
@@ -762,7 +762,7 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
             ),
             label: Text(
               penaltyMode
-                  ? 'LOG DIRECT $attrName SLIP'.toUpperCase()
+                  ? 'LOG DIRECT $attrName PENALTY'.toUpperCase()
                   : 'ADD $attrName TASK'.toUpperCase(),
             ),
           ),
@@ -1056,7 +1056,7 @@ class _DrawerTaskTile extends StatelessWidget {
                         children: [
                           Text(
                             isPenaltyMode
-                                ? '-${activity.penaltyXp} XP slip'
+                                ? '-${activity.penaltyXp} XP penalty'
                                 : '+${activity.xpReward} XP',
                             style: AppTypography.statValue.copyWith(
                               fontSize: 10.5,
@@ -1145,8 +1145,9 @@ class _DrawerTaskTile extends StatelessWidget {
                   ),
                 ),
 
-              // Overflow menu (Focus, Log Slip, Edit, Reopen, Delete)
+              // Overflow menu (Focus & Log Penalty hidden in Penalty Mode)
               PopupMenuButton<String>(
+                key: ValueKey('task_menu_${activity.id}'),
                 icon: const Icon(
                   Icons.more_vert_rounded,
                   size: 18,
@@ -1162,7 +1163,7 @@ class _DrawerTaskTile extends StatelessWidget {
                   if (value == 'delete') onDelete();
                 },
                 itemBuilder: (_) => [
-                  if (!isLockedDone && onStartFocus != null)
+                  if (!isPenaltyMode && !isLockedDone && onStartFocus != null)
                     const PopupMenuItem(
                       value: 'focus',
                       child: Row(
@@ -1173,11 +1174,17 @@ class _DrawerTaskTile extends StatelessWidget {
                             color: AppColors.cyan,
                           ),
                           SizedBox(width: 10),
-                          Text('Focus Chamber'),
+                          Flexible(
+                            child: Text(
+                              'Focus Chamber',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  if (!isCompletedTask && onLogPenalty != null)
+                  if (!isPenaltyMode && !isCompletedTask && onLogPenalty != null)
                     PopupMenuItem(
                       value: 'penalty',
                       child: Row(
@@ -1188,10 +1195,14 @@ class _DrawerTaskTile extends StatelessWidget {
                             color: AppColors.danger,
                           ),
                           const SizedBox(width: 10),
-                          Text(
-                            activity.hasPenalty
-                                ? 'Log Slip (${activity.penaltyType.shortLabel})'
-                                : 'Log Slip / Penalty',
+                          Flexible(
+                            child: Text(
+                              activity.hasPenalty
+                                  ? 'Log Penalty (${activity.penaltyType.shortLabel})'
+                                  : 'Log Penalty',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
                       ),
