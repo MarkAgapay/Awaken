@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 
-/// Purely cosmetic prestige emblem earned through World Trials, Quests,
-/// streaks, and attribute-specific specialization trees.
+/// Purely cosmetic prestige emblem earned through real-life objectives,
+/// streaks, Focus Chamber mastery, and attribute specialization milestones.
 class HonorBadge {
   const HonorBadge({
     required this.id,
@@ -32,46 +32,38 @@ class HonorBadge {
 
   static List<HonorBadge> catalog() {
     return const [
-      // World & General Mastery Badges
+      // General Mastery Badges
       HonorBadge(
         id: 'badge_gatekeeper',
         name: 'Gatekeeper Crest',
-        description: 'Proven resolve at the threshold of the Awakening Gate.',
-        unlockRequirement: 'Clear the Trial of Initiation in World',
+        description: 'Proven resolve at the threshold of your Awakening.',
+        unlockRequirement: 'Log 10 total rewarded completions',
         iconKey: 'discipline',
         colorHex: 0xFF00E5FF,
       ),
       HonorBadge(
         id: 'badge_riftbreaker',
         name: 'Riftbreaker Seal',
-        description: 'Forged from sustained energy inside the Obsidian Rift.',
-        unlockRequirement: 'Clear the Rift Surge Contract in World',
+        description: 'Forged from sustained energy and relentless execution.',
+        unlockRequirement: 'Log 50 total rewarded completions',
         iconKey: 'bolt',
         colorHex: AppColors.disciplineHex,
       ),
       HonorBadge(
         id: 'badge_bastion_aegis',
         name: 'Bastion Aegis',
-        description: 'Unshaken emblem of those who breached the Shattered Bastion.',
-        unlockRequirement: 'Clear the Bastion Endurance Siege in World',
+        description: 'Unshaken emblem of enduring multi-month consistency.',
+        unlockRequirement: 'Reach Character Level 15',
         iconKey: 'soul',
         colorHex: AppColors.soulHex,
       ),
       HonorBadge(
         id: 'badge_astral_crown',
         name: 'Astral Crown',
-        description: 'Celestial sigil earned at the summit of the Astral Spire.',
-        unlockRequirement: 'Clear the Ascendant Spire Trial in World',
+        description: 'Celestial sigil earned at the summit of A-Rank mastery.',
+        unlockRequirement: 'Reach Character Level 35 (A-Rank Vanguard)',
         iconKey: 'star',
         colorHex: AppColors.achievementHex,
-      ),
-      HonorBadge(
-        id: 'badge_campaign_star',
-        name: 'Grand Victor Sigil',
-        description: 'Commemorates completing a full multi-milestone Grand Quest.',
-        unlockRequirement: 'Complete any Grand Quest campaign',
-        iconKey: 'target',
-        colorHex: 0xFF22D3A6,
       ),
       HonorBadge(
         id: 'badge_iron_streak',
@@ -89,8 +81,32 @@ class HonorBadge {
         iconKey: 'flame',
         colorHex: 0xFFFF8A4C,
       ),
+      HonorBadge(
+        id: 'badge_streak_30',
+        name: 'Solar Oath',
+        description: 'Rare crest of a 30-day unbroken routine.',
+        unlockRequirement: 'Reach a 30-day streak on any Habit',
+        iconKey: 'flame',
+        colorHex: 0xFFFACC15,
+      ),
+      HonorBadge(
+        id: 'badge_focus_master',
+        name: 'Chrono Sigil',
+        description: 'Emblem of deep undistracted concentration.',
+        unlockRequirement: 'Accumulate 300 minutes in the Focus Chamber',
+        iconKey: 'intelligence',
+        colorHex: 0xFF22D3A6,
+      ),
+      HonorBadge(
+        id: 'badge_fivefold_crest',
+        name: 'Pentagram Sovereign',
+        description: 'Awarded for balancing all five Core Attributes to Level 10.',
+        unlockRequirement: 'Reach Level 10 in all 5 attributes',
+        iconKey: 'target',
+        colorHex: 0xFF38BDF8,
+      ),
 
-      // Attribute-Specific Build Badges (Lv. 5 per Attribute)
+      // Attribute-Specific Build Badges (Lv. 5 & Lv. 20 per Attribute)
       HonorBadge(
         id: 'badge_str_titan',
         name: 'Crimson Titan Sigil',
@@ -98,6 +114,15 @@ class HonorBadge {
         unlockRequirement: 'Reach Strength Level 5',
         iconKey: 'strength',
         colorHex: AppColors.strengthHex,
+        category: 'strength',
+      ),
+      HonorBadge(
+        id: 'badge_str_apex',
+        name: 'Colossus Crest',
+        description: 'Apex emblem forged at Strength Level 20.',
+        unlockRequirement: 'Reach Strength Level 20',
+        iconKey: 'flame',
+        colorHex: 0xFFFF4D6D,
         category: 'strength',
       ),
       HonorBadge(
@@ -110,12 +135,30 @@ class HonorBadge {
         category: 'intelligence',
       ),
       HonorBadge(
+        id: 'badge_int_apex',
+        name: 'Omniscient Codex',
+        description: 'Apex emblem earned at Intelligence Level 20.',
+        unlockRequirement: 'Reach Intelligence Level 20',
+        iconKey: 'book',
+        colorHex: 0xFF38BDF8,
+        category: 'intelligence',
+      ),
+      HonorBadge(
         id: 'badge_disc_aegis',
         name: 'Aegis of Order',
         description: 'Symbol of unwavering self-control and structured routines.',
         unlockRequirement: 'Reach Discipline Level 5',
         iconKey: 'discipline',
         colorHex: AppColors.disciplineHex,
+        category: 'discipline',
+      ),
+      HonorBadge(
+        id: 'badge_disc_apex',
+        name: 'Monolith Crest',
+        description: 'Apex emblem earned at Discipline Level 20.',
+        unlockRequirement: 'Reach Discipline Level 20',
+        iconKey: 'discipline',
+        colorHex: 0xFF60A5FA,
         category: 'discipline',
       ),
       HonorBadge(
@@ -128,12 +171,30 @@ class HonorBadge {
         category: 'soul',
       ),
       HonorBadge(
+        id: 'badge_soul_apex',
+        name: 'Celestial Veil Crest',
+        description: 'Apex emblem earned at Soul Level 20.',
+        unlockRequirement: 'Reach Soul Level 20',
+        iconKey: 'heart',
+        colorHex: 0xFFF472B6,
+        category: 'soul',
+      ),
+      HonorBadge(
         id: 'badge_ach_laurel',
         name: 'Sovereign Laurel',
         description: 'Prestigious emblem honoring tangible real-world breakthroughs.',
         unlockRequirement: 'Reach Achievement Level 5',
         iconKey: 'achievement',
         colorHex: AppColors.achievementHex,
+        category: 'achievement',
+      ),
+      HonorBadge(
+        id: 'badge_ach_apex',
+        name: 'Zenith Crown Seal',
+        description: 'Apex emblem earned at Achievement Level 20.',
+        unlockRequirement: 'Reach Achievement Level 20',
+        iconKey: 'star',
+        colorHex: 0xFFFACC15,
         category: 'achievement',
       ),
     ];

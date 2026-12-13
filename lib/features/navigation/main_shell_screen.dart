@@ -7,53 +7,12 @@ import '../../core/widgets/system_notification_banner.dart';
 import '../../core/widgets/xp_burst_overlay.dart';
 import '../../state/app_scope.dart';
 import '../character/character_screen.dart';
-import '../collection/collection_screen.dart';
 import '../onboarding/awakening_onboarding_screen.dart';
-import '../tasks/tasks_screen.dart';
-import '../world/world_screen.dart';
 
-/// Root four-destination navigation shell hosting Character, unified World
-/// (Grand Quest Map + Daily Directives + Realm Trials), Tasks, and Collection,
-/// plus global System banners, floating XP bursts, and Level-Up overlays.
-class MainShellScreen extends StatefulWidget {
+/// Portrait-first root shell hosting the Anatomical Character Status screen,
+/// onboarding gate, global System banners, floating XP bursts, and Level-Up overlays.
+class MainShellScreen extends StatelessWidget {
   const MainShellScreen({super.key});
-
-  @override
-  State<MainShellScreen> createState() => _MainShellScreenState();
-}
-
-class _MainShellScreenState extends State<MainShellScreen> {
-  int _currentIndex = 0;
-
-  static const List<Widget> _screens = [
-    CharacterScreen(),
-    WorldScreen(),
-    TasksScreen(),
-    CollectionScreen(),
-  ];
-
-  static const List<_NavItem> _navItems = [
-    _NavItem(
-      label: 'Character',
-      icon: Icons.person_outline_rounded,
-      activeIcon: Icons.person_rounded,
-    ),
-    _NavItem(
-      label: 'World',
-      icon: Icons.public_outlined,
-      activeIcon: Icons.public_rounded,
-    ),
-    _NavItem(
-      label: 'Tasks',
-      icon: Icons.task_alt_outlined,
-      activeIcon: Icons.task_alt_rounded,
-    ),
-    _NavItem(
-      label: 'Collection',
-      icon: Icons.auto_awesome_mosaic_outlined,
-      activeIcon: Icons.auto_awesome_mosaic_rounded,
-    ),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -95,18 +54,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     ),
                   ),
                 ),
-              Expanded(
-                child: IndexedStack(
-                  index: _currentIndex,
-                  children: _screens,
-                ),
-              ),
+              const Expanded(child: CharacterScreen()),
             ],
-          ),
-          bottomNavigationBar: _SystemBottomNavBar(
-            items: _navItems,
-            currentIndex: _currentIndex,
-            onTap: (index) => setState(() => _currentIndex = index),
           ),
         ),
 
@@ -140,115 +89,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _NavItem {
-  const _NavItem({
-    required this.label,
-    required this.icon,
-    required this.activeIcon,
-  });
-
-  final String label;
-  final IconData icon;
-  final IconData activeIcon;
-}
-
-class _SystemBottomNavBar extends StatelessWidget {
-  const _SystemBottomNavBar({
-    required this.items,
-    required this.currentIndex,
-    required this.onTap,
-  });
-
-  final List<_NavItem> items;
-  final int currentIndex;
-  final ValueChanged<int> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.abyss,
-        border: Border(
-          top: BorderSide(
-            color: AppColors.electricBlue.withValues(alpha: 0.3),
-            width: 1.0,
-          ),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
-            blurRadius: 18,
-            offset: const Offset(0, -4),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 66,
-          child: Row(
-            children: List.generate(items.length, (index) {
-              final item = items[index];
-              final selected = index == currentIndex;
-
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onTap(index),
-                  splashColor: AppColors.cyan.withValues(alpha: 0.14),
-                  highlightColor: Colors.transparent,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        width: selected ? 26 : 0,
-                        height: 2.5,
-                        margin: const EdgeInsets.only(bottom: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.cyan,
-                          borderRadius: BorderRadius.circular(2),
-                          boxShadow: selected
-                              ? [
-                                  BoxShadow(
-                                    color: AppColors.cyan.withValues(alpha: 0.8),
-                                    blurRadius: 8,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                      ),
-                      Icon(
-                        selected ? item.activeIcon : item.icon,
-                        size: 22,
-                        color: selected ? AppColors.cyan : AppColors.textMuted,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.caption.copyWith(
-                          fontSize: 10.5,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected
-                              ? AppColors.textPrimary
-                              : AppColors.textMuted,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
-      ),
     );
   }
 }

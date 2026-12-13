@@ -1,26 +1,199 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/constants/attribute_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/ambient_particles.dart';
+import '../../../core/widgets/glow_progress_bar.dart';
+import '../../../data/models/activity.dart';
 import '../../../data/models/character_attribute.dart';
-import '../../../data/models/equipment_slot.dart';
 import '../../../state/app_scope.dart';
 import '../onboarding/awakening_onboarding_screen.dart';
-import 'widgets/attribute_radar_card.dart';
-import 'widgets/attribute_status_card.dart';
-import 'widgets/character_header_card.dart';
+import '../tasks/widgets/activity_form_sheet.dart';
+import '../tasks/widgets/focus_chamber_sheet.dart';
+import 'widgets/anatomical_avatar_stage.dart';
+import 'widgets/attribute_footer_dock.dart';
+import 'widgets/attribute_task_overlay.dart';
 import 'widgets/customize_attribute_sheet.dart';
 import 'widgets/edit_character_dialog.dart';
-import 'widgets/equipment_section.dart';
-import 'widgets/system_chronicle_sheet.dart';
+import 'widgets/progression_hub_sheet.dart';
+import 'widgets/radar_chronicle_modal.dart';
 
-/// Primary RPG Status Window screen displaying character level, XP,
-/// five customizable core attributes, active title, and cosmetic equipment.
-class CharacterScreen extends StatelessWidget {
+/// Portrait-only "Anatomical Character Status" primary screen.
+///
+/// Unifies Character Evolution, editable 5-attribute inspection, two-stage
+/// floating pill / translucent task drawer, and completion shockwave feedback
+/// into a single focused screen.
+class CharacterScreen extends StatefulWidget {
   const CharacterScreen({super.key});
+
+  @override
+  State<CharacterScreen> createState() => _CharacterScreenState();
+}
+
+class _CharacterScreenState extends State<CharacterScreen> {
+  String? _selectedAttributeId;
+  bool _isDrawerExpanded = false;
+  bool _isShockwaveFading = false;
+  int _shockwaveTrigger = 0;
+  Color? _shockwaveColor;
+  int? _shockwaveSlot;
+  Timer? _shockwaveTimer;
+
+  @override
+  void dispose() {
+    _shockwaveTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleSelectAttribute(CharacterAttribute attr) {
+    setState(() {
+      if (_selectedAttributeId == attr.id) {
+        // Tapping active attribute again deselects it and hides pill/drawer
+        _selectedAttributeId = null;
+        _isDrawerExpanded = false;
+      } else {
+        _selectedAttributeId = attr.id;
+        // Stage 1 Inspect & Highlight first if nothing was open; keep drawer
+        // open if already browsing tasks across attributes.
+        if (!_isDrawerExpanded) {
+          _isDrawerExpanded = false;
+        }
+      }
+    });
+  }
+
+  void _deselectAttribute() {
+    if (_selectedAttributeId == null && !_isDrawerExpanded) return;
+    setState(() {
+      _selectedAttributeId = null;
+      _isDrawerExpanded = false;
+    });
+  }
+
+  void _triggerCompletionShockwave(CharacterAttribute attr) {
+    final controller = AppScope.read(context);
+    final holdDuration = controller.settings.reducedMotion
+        ? const Duration(milliseconds: 700)
+        : const Duration(milliseconds: 1500);
+
+    _shockwaveTimer?.cancel();
+    setState(() {
+      _shockwaveTrigger += 1;
+      _shockwaveColor = attr.color;
+      _shockwaveSlot = anatomicalSlotForAttribute(attr);
+      if (_isDrawerExpanded) {
+        _isShockwaveFading = true;
+      }
+    });
+
+    _shockwaveTimer = Timer(holdDuration, () {
+      if (!mounted) return;
+      setState(() => _isShockwaveFading = false);
+    });
+  }
+
+  Future<void> _handleCompleteActivity(
+    Activity activity,
+    CharacterAttribute attr,
+  ) async {
+    final controller = AppScope.read(context);
+    _triggerCompletionShockwave(attr);
+    await controller.completeActivity(activity.id);
+  }
+
+  Future<void> _showLogQuantitySheet(
+    BuildContext context,
+    Activity activity,
+    CharacterAttribute attr,
+  ) async {
+    final controller = AppScope.read(context);
+    final textController = TextEditingController(text: '1');
+    final unit = activity.trackingRule.unitLabel?.trim().isNotEmpty == true
+        ? activity.trackingRule.unitLabel!.trim()
+        : 'units';
+    final target = activity.trackingRule.targetCount ?? 1;
+    final currentToday = controller.quantityTodayForActivity(activity.id);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'LOG QUANTITY · ${attr.name.toUpperCase()}',
+                    style: AppTypography.systemTag.copyWith(color: attr.color),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(activity.title, style: AppTypography.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Today: $currentToday / $target $unit (+${activity.xpReward} XP per completed set)',
+                    style: AppTypography.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: {1, 5, 10, target}.map((preset) {
+                      return ActionChip(
+                        label: Text('+$preset $unit'),
+                        onPressed: () {
+                          textController.text = '$preset';
+                        },
+                        backgroundColor: AppColors.surfaceInput,
+                        side: BorderSide(
+                          color: attr.color.withValues(alpha: 0.5),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: textController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      labelText: 'Amount ($unit)',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final qty = int.tryParse(textController.text.trim()) ?? 1;
+                        Navigator.of(sheetContext).pop();
+                        _triggerCompletionShockwave(attr);
+                        await controller.completeActivity(
+                          activity.id,
+                          quantity: qty < 1 ? 1 : qty,
+                        );
+                      },
+                      child: const Text('LOG PROGRESS'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ).whenComplete(textController.dispose);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,182 +202,263 @@ class CharacterScreen extends StatelessWidget {
     final attributes = controller.attributes;
     final progression = controller.progression;
     final settings = controller.settings;
-    final auraColor = controller.activeAuraColor;
+    final activeAura = controller.activeAura;
+    final auraColor = activeAura.accentColor;
+    final claimableDaily = controller.claimableDailyDirectiveCount;
+
+    final selectedAttribute = _selectedAttributeId == null
+        ? null
+        : attributes
+            .where((a) => a.id == _selectedAttributeId)
+            .firstOrNull;
+
+    final rankLabel = progression.characterRankLabel(character);
+    final charProgress = progression.characterProgressRatio(character);
 
     return Container(
       decoration: const BoxDecoration(
         gradient: AppColors.rpgBackdropGradient,
       ),
-      child: Stack(
+      child: Column(
         children: [
-          // Restrained atmospheric particles tinted by active cosmetic Aura
-          Positioned.fill(
-            child: AmbientParticles(
-              enabled: settings.visualEffectsEnabled && !settings.reducedMotion,
-              particleCount: 16,
-              color: auraColor,
-            ),
-          ),
+          // Main Portrait Viewport (Top HUD + Centered Silhouette + Stage 1/2 Overlay)
+          Expanded(
+            child: Stack(
+              children: [
+                // Ambient Aura Particles
+                Positioned.fill(
+                  child: AmbientParticles(
+                    enabled: settings.visualEffectsEnabled &&
+                        !settings.reducedMotion,
+                    particleCount: 16,
+                    color: selectedAttribute?.color ?? auraColor,
+                  ),
+                ),
 
-          SafeArea(
-            child: CustomScrollView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
-                      // Top System Bar
-                      Row(
+                // Center Stage: Full-height anatomical silhouette (tap empty space to deselect)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _deselectAttribute,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 78, bottom: 26),
+                      child: AnatomicalAvatarStage(
+                        activeAura: activeAura,
+                        characterLevel: character.level,
+                        settings: settings,
+                        selectedAttribute: selectedAttribute,
+                        shockwaveTrigger: _shockwaveTrigger,
+                        shockwaveColor: _shockwaveColor,
+                        shockwaveSlot: _shockwaveSlot,
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Top-Left & Top-Right Portrait HUD
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 12, 0),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '[ STATUS WINDOW ]',
-                                style: AppTypography.systemTag.copyWith(
-                                  color: auraColor,
+                          // TOP-LEFT HUD: Player Name, Level badge, Rank & Active Title
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey('top_left_identity_hud'),
+                              onTap: () => _showEditIdentityDialog(context),
+                              behavior: HitTestBehavior.opaque,
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(11, 8, 11, 9),
+                                decoration: BoxDecoration(
+                                  color: AppColors.abyss.withValues(alpha: 0.62),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: auraColor.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            character.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.titleMedium
+                                                .copyWith(
+                                              fontSize: 15.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 7),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: auraColor.withValues(
+                                              alpha: 0.18,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(7),
+                                            border: Border.all(
+                                              color: auraColor.withValues(
+                                                alpha: 0.72,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'LV. ${character.level}',
+                                            style: AppTypography.statValue
+                                                .copyWith(
+                                              fontSize: 10.5,
+                                              color: auraColor,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      rankLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.systemTag.copyWith(
+                                        fontSize: 9.5,
+                                        letterSpacing: 1.2,
+                                        color: auraColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      character.activeTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 11,
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    GlowProgressBar(
+                                      progress: charProgress,
+                                      color: auraColor,
+                                      height: 3.5,
+                                      showGlow: false,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Project Awakening',
-                                style: AppTypography.titleLarge.copyWith(
-                                  letterSpacing: 0.4,
-                                ),
+                            ),
+                          ),
+
+                          const SizedBox(width: 10),
+
+                          // TOP-RIGHT HUD: Compact Icon Buttons
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _HudIconButton(
+                                key: const ValueKey('hud_radar_button'),
+                                tooltip: 'Attribute Radar & Chronicle',
+                                icon: Icons.radar_rounded,
+                                accentColor: auraColor,
+                                onPressed: () =>
+                                    _showRadarChronicleModal(context),
+                              ),
+                              const SizedBox(width: 7),
+                              _HudIconButton(
+                                key: const ValueKey('hud_achievements_button'),
+                                tooltip: 'Achievements, Titles, Auras & Daily',
+                                icon: Icons.emoji_events_outlined,
+                                accentColor: AppColors.warning,
+                                showNotificationDot: claimableDaily > 0,
+                                onPressed: () => _showProgressionHub(context),
+                              ),
+                              const SizedBox(width: 7),
+                              _HudIconButton(
+                                key: const ValueKey('hud_settings_button'),
+                                tooltip: 'Settings & Backup',
+                                icon: Icons.settings_outlined,
+                                accentColor: AppColors.iceBlue,
+                                onPressed: () => _showSettingsSheet(context),
                               ),
                             ],
                           ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: 'System Chronicle (7-Day Analytics)',
-                            onPressed: () => _showChronicleSheet(context),
-                            style: IconButton.styleFrom(
-                              backgroundColor:
-                                  AppColors.surfaceRpg.withValues(alpha: 0.85),
-                              side: const BorderSide(
-                                color: AppColors.borderSubtle,
-                              ),
-                            ),
-                            icon: Icon(
-                              Icons.bar_chart_rounded,
-                              size: 20,
-                              color: auraColor,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: 'System Preferences & Backup',
-                            onPressed: () => _showSettingsSheet(context),
-                            style: IconButton.styleFrom(
-                              backgroundColor:
-                                  AppColors.surfaceRpg.withValues(alpha: 0.85),
-                              side: const BorderSide(
-                                color: AppColors.borderSubtle,
-                              ),
-                            ),
-                            icon: const Icon(
-                              Icons.tune_rounded,
-                              size: 20,
-                              color: AppColors.iceBlue,
-                            ),
-                          ),
                         ],
                       ),
-
-                      const SizedBox(height: 16),
-
-                      // Character Level, Emblem, Title & Overall XP
-                      CharacterHeaderCard(
-                        character: character,
-                        rankLabel: progression.characterRankLabel(character),
-                        xpToNextLevel:
-                            progression.characterXpToNextLevel(character.level),
-                        progressRatio:
-                            progression.characterProgressRatio(character),
-                        xpEarnedToday: controller.xpEarnedToday,
-                        completionsToday: controller.totalCompletionsToday,
-                        auraColor: auraColor,
-                        onEditIdentity: () => _showEditIdentityDialog(context),
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      // Attribute Balance Pentagon Radar Chart
-                      AttributeRadarCard(
-                        attributes: attributes,
-                        progression: progression,
-                        auraColor: auraColor,
-                      ),
-
-                      const SizedBox(height: 22),
-
-                      // Core Attributes section header
-                      Row(
-                        children: [
-                          Container(
-                            width: 3,
-                            height: 15,
-                            decoration: BoxDecoration(
-                              color: auraColor,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'CORE ATTRIBUTES',
-                            style: AppTypography.systemTag.copyWith(
-                              fontSize: 11,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            'TAP TO CUSTOMIZE',
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 10,
-                              letterSpacing: 0.9,
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Five Core Attribute Cards
-                      for (final attr in attributes) ...[
-                        AttributeStatusCard(
-                          attribute: attr,
-                          xpToNextLevel:
-                              progression.attributeXpToNextLevel(attr.level),
-                          progressRatio:
-                              progression.attributeProgressRatio(attr),
-                          isHighlighted:
-                              controller.highlightedAttributeId == attr.id,
-                          onTap: () => _showCustomizeAttributeSheet(context, attr),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-
-                      const SizedBox(height: 10),
-
-                      // Visual Layered Avatar & Cosmetic Equipment Stage
-                      EquipmentSection(
-                        slots: controller.equipmentSlots,
-                        cosmetics: controller.cosmetics,
-                        auraColor: auraColor,
-                        characterLevel: character.level,
-                        settings: settings,
-                        onSlotTapped: (slot) =>
-                            _showEquipmentSelector(context, slot),
-                      ),
-                    ]),
+                    ),
                   ),
                 ),
+
+                // Stage 1 Floating HUD Pill / Stage 2 Translucent Task Drawer
+                if (selectedAttribute != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: AttributeTaskOverlay(
+                      attribute: selectedAttribute,
+                      isExpanded: _isDrawerExpanded,
+                      isShockwaveFading: _isShockwaveFading,
+                      onExpandDrawer: () =>
+                          setState(() => _isDrawerExpanded = true),
+                      onCollapseDrawer: () =>
+                          setState(() => _isDrawerExpanded = false),
+                      onQuickCreateTask: () => _showActivityForm(
+                        context,
+                        initialAttributeId: selectedAttribute.id,
+                      ),
+                      onCustomizeAttribute: () => _showCustomizeAttributeSheet(
+                        context,
+                        selectedAttribute,
+                      ),
+                      onCompleteActivity: (activity) =>
+                          _handleCompleteActivity(activity, selectedAttribute),
+                      onLogQuantity: (activity) => _showLogQuantitySheet(
+                        context,
+                        activity,
+                        selectedAttribute,
+                      ),
+                      onEditActivity: (activity) => _showActivityForm(
+                        context,
+                        existingActivity: activity,
+                      ),
+                      onDeleteActivity: (activity) =>
+                          _confirmDeleteActivity(context, activity),
+                      onStartFocus: (activity) => _showFocusChamber(
+                        context,
+                        activity,
+                        selectedAttribute,
+                      ),
+                      onReopenTask: (activity) =>
+                          controller.reopenCompletedTask(activity.id),
+                    ),
+                  ),
               ],
             ),
+          ),
+
+          // Fixed 5-Slot Editable Attribute Footer Dock
+          AttributeFooterDock(
+            attributes: attributes,
+            selectedAttributeId: _selectedAttributeId,
+            onSelectAttribute: _handleSelectAttribute,
+            onCustomizeAttribute: (attr) =>
+                _showCustomizeAttributeSheet(context, attr),
           ),
         ],
       ),
@@ -218,11 +472,19 @@ class CharacterScreen extends StatelessWidget {
     );
   }
 
-  void _showChronicleSheet(BuildContext context) {
+  void _showRadarChronicleModal(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      builder: (_) => const RadarChronicleModal(),
+    );
+  }
+
+  void _showProgressionHub(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const SystemChronicleSheet(),
+      builder: (_) => const ProgressionHubSheet(),
     );
   }
 
@@ -237,167 +499,72 @@ class CharacterScreen extends StatelessWidget {
     );
   }
 
-  void _showEquipmentSelector(BuildContext context, EquipmentSlot slot) {
+  void _showActivityForm(
+    BuildContext context, {
+    Activity? existingActivity,
+    String? initialAttributeId,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
-            ),
-            child: Builder(
-              builder: (innerContext) {
-                final controller = AppScope.of(innerContext);
-                final liveSlot = controller.equipmentSlots.firstWhere(
-                  (s) => s.id == slot.id,
-                  orElse: () => slot,
-                );
-                final slotCosmetics = controller.cosmetics
-                    .where((c) => c.slotType == slot.type)
-                    .toList();
+      builder: (_) => ActivityFormSheet(
+        existingActivity: existingActivity,
+        initialAttributeId: initialAttributeId,
+      ),
+    );
+  }
 
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-                  child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'COSMETIC SLOT · ${slot.label.toUpperCase()}',
-                                style: AppTypography.systemTag,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Select ${slot.label} Cosmetic',
-                                style: AppTypography.titleLarge,
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (liveSlot.hasEquippedItem)
-                          TextButton(
-                            onPressed: () async {
-                              await controller.unequipCosmeticSlot(slot.type);
-                            },
-                            child: const Text('UNEQUIP'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Purely cosmetic presentation — never alters XP or gameplay balance.',
-                      style: AppTypography.bodySmall,
-                    ),
-                    const SizedBox(height: 14),
-                    for (final item in slotCosmetics) ...[
-                      Builder(
-                        builder: (_) {
-                          final equipped =
-                              liveSlot.equippedItemName == item.name;
-                          final unlocked = item.isUnlocked;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceRpg.withValues(
-                                alpha: unlocked ? 0.94 : 0.55,
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: equipped
-                                    ? item.accentColor.withValues(alpha: 0.8)
-                                    : AppColors.borderSubtle,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: (unlocked
-                                            ? item.accentColor
-                                            : AppColors.textMuted)
-                                        .withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                    unlocked
-                                        ? AttributeIcons.resolve(item.iconKey)
-                                        : Icons.lock_outline_rounded,
-                                    size: 20,
-                                    color: unlocked
-                                        ? item.accentColor
-                                        : AppColors.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.name,
-                                        style: AppTypography.titleSmall.copyWith(
-                                          color: unlocked
-                                              ? AppColors.textPrimary
-                                              : AppColors.textMuted,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        unlocked
-                                            ? item.description
-                                            : 'Unlock: ${item.unlockRequirement}',
-                                        style: AppTypography.caption.copyWith(
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                if (unlocked)
-                                  equipped
-                                      ? Text(
-                                          'ACTIVE',
-                                          style: AppTypography.caption.copyWith(
-                                            color: item.accentColor,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        )
-                                      : TextButton(
-                                          onPressed: () async {
-                                            await controller
-                                                .equipCosmetic(item.id);
-                                          },
-                                          child: const Text('EQUIP'),
-                                        ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              );
-              },
-            ),
+  void _showFocusChamber(
+    BuildContext context,
+    Activity activity,
+    CharacterAttribute attr,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => FocusChamberSheet(
+        activity: activity,
+        attribute: attr,
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteActivity(
+    BuildContext context,
+    Activity activity,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Remove Objective?'),
+          content: Text(
+            'Remove "${activity.title}"? All previously earned XP and levels are permanently retained.',
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.danger.withValues(alpha: 0.2),
+                side: const BorderSide(color: AppColors.danger),
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(
+                'REMOVE',
+                style: TextStyle(color: AppColors.danger),
+              ),
+            ),
+          ],
         );
       },
     );
+
+    if (confirmed == true && context.mounted) {
+      await AppScope.read(context).deleteActivity(activity.id);
+    }
   }
 
   void _showSettingsSheet(BuildContext context) {
@@ -418,195 +585,212 @@ class CharacterScreen extends StatelessWidget {
                 return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
                   child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'SYSTEM PREFERENCES',
-                      style: AppTypography.systemTag,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Presentation & Feedback',
-                      style: AppTypography.titleLarge,
-                    ),
-                    const SizedBox(height: 14),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Visual Effects & Particles'),
-                      subtitle: const Text(
-                        'Ambient energy motes and animated System rings.',
-                        style: AppTypography.bodySmall,
-                      ),
-                      value: settings.visualEffectsEnabled,
-                      activeThumbColor: AppColors.cyan,
-                      onChanged: (v) {
-                        controller.updateSettings(
-                          settings.copyWith(visualEffectsEnabled: v),
-                        );
-                      },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('System Sound Effects'),
-                      subtitle: const Text(
-                        'Audio cues on objective completion and level-ups.',
-                        style: AppTypography.bodySmall,
-                      ),
-                      value: settings.soundEffectsEnabled,
-                      activeThumbColor: AppColors.cyan,
-                      onChanged: (v) {
-                        controller.updateSettings(
-                          settings.copyWith(soundEffectsEnabled: v),
-                        );
-                      },
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Reduced Motion'),
-                      subtitle: const Text(
-                        'Shorter transitions and static atmospheric backgrounds.',
-                        style: AppTypography.bodySmall,
-                      ),
-                      value: settings.reducedMotion,
-                      activeThumbColor: AppColors.cyan,
-                      onChanged: (v) {
-                        controller.updateSettings(
-                          settings.copyWith(reducedMotion: v),
-                        );
-                      },
-                    ),
-                    const Divider(height: 24),
-                    const Text(
-                      'LOCAL SYSTEM REMINDERS',
-                      style: AppTypography.systemTag,
-                    ),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Daily Directive Reminder'),
-                      subtitle: Text(
-                        settings.dailyReminderEnabled
-                            ? 'Scheduled daily at ${settings.formattedDailyReminderTime}'
-                            : 'Receive a daily System alert to check your directives.',
-                        style: AppTypography.bodySmall,
-                      ),
-                      value: settings.dailyReminderEnabled,
-                      activeThumbColor: AppColors.cyan,
-                      onChanged: (v) {
-                        controller.updateSettings(
-                          settings.copyWith(dailyReminderEnabled: v),
-                        );
-                      },
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final picked = await showTimePicker(
-                                context: innerContext,
-                                initialTime: TimeOfDay(
-                                  hour: settings.dailyReminderHour,
-                                  minute: settings.dailyReminderMinute,
-                                ),
-                              );
-                              if (picked != null) {
-                                await controller.updateSettings(
-                                  settings.copyWith(
-                                    dailyReminderEnabled: true,
-                                    dailyReminderHour: picked.hour,
-                                    dailyReminderMinute: picked.minute,
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.schedule_rounded, size: 16),
-                            label: Text(settings.formattedDailyReminderTime),
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 14),
+                          decoration: BoxDecoration(
+                            color: AppColors.borderSubtle,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              await controller.sendTestSystemNotification();
-                            },
-                            icon: const Icon(
-                              Icons.notifications_active_outlined,
-                              size: 16,
-                            ),
-                            label: const Text('TEST ALERT'),
-                          ),
+                      ),
+                      const Text(
+                        'SYSTEM PREFERENCES',
+                        style: AppTypography.systemTag,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Presentation & Feedback',
+                        style: AppTypography.titleLarge,
+                      ),
+                      const SizedBox(height: 14),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Visual Effects & Particles'),
+                        subtitle: const Text(
+                          'Ambient energy motes and animated Aura rings.',
+                          style: AppTypography.bodySmall,
                         ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    const Text(
-                      'OFFLINE DATA BACKUP',
-                      style: AppTypography.systemTag,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Export your full character progression as JSON or restore from a previous backup.',
-                      style: AppTypography.bodySmall,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final json = controller.exportBackupJson();
-                              await Clipboard.setData(ClipboardData(text: json));
-                              if (sheetContext.mounted) {
-                                Navigator.of(sheetContext).pop();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Backup JSON copied to clipboard.',
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('COPY BACKUP'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.of(sheetContext).pop();
-                              _showRestoreBackupDialog(context);
-                            },
-                            icon: const Icon(Icons.restore_rounded, size: 16),
-                            label: const Text('RESTORE'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: TextButton.icon(
-                        onPressed: () {
-                          Navigator.of(sheetContext).pop();
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const AwakeningOnboardingScreen(
-                                isReplay: true,
-                              ),
-                            ),
+                        value: settings.visualEffectsEnabled,
+                        activeThumbColor: AppColors.cyan,
+                        onChanged: (v) {
+                          controller.updateSettings(
+                            settings.copyWith(visualEffectsEnabled: v),
                           );
                         },
-                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                        label: const Text('REPLAY AWAKENING INTRO'),
                       ),
-                    ),
-                  ],
-                ),
-              );
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('System Sound Effects'),
+                        subtitle: const Text(
+                          'Audio cues on objective completion and level-ups.',
+                          style: AppTypography.bodySmall,
+                        ),
+                        value: settings.soundEffectsEnabled,
+                        activeThumbColor: AppColors.cyan,
+                        onChanged: (v) {
+                          controller.updateSettings(
+                            settings.copyWith(soundEffectsEnabled: v),
+                          );
+                        },
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Reduced Motion'),
+                        subtitle: const Text(
+                          'Shorter shockwave transitions and static backgrounds.',
+                          style: AppTypography.bodySmall,
+                        ),
+                        value: settings.reducedMotion,
+                        activeThumbColor: AppColors.cyan,
+                        onChanged: (v) {
+                          controller.updateSettings(
+                            settings.copyWith(reducedMotion: v),
+                          );
+                        },
+                      ),
+                      const Divider(height: 24),
+                      const Text(
+                        'LOCAL SYSTEM REMINDERS',
+                        style: AppTypography.systemTag,
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Daily Directive Reminder'),
+                        subtitle: Text(
+                          settings.dailyReminderEnabled
+                              ? 'Scheduled daily at ${settings.formattedDailyReminderTime}'
+                              : 'Receive a daily System alert to check your directives.',
+                          style: AppTypography.bodySmall,
+                        ),
+                        value: settings.dailyReminderEnabled,
+                        activeThumbColor: AppColors.cyan,
+                        onChanged: (v) {
+                          controller.updateSettings(
+                            settings.copyWith(dailyReminderEnabled: v),
+                          );
+                        },
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final picked = await showTimePicker(
+                                  context: innerContext,
+                                  initialTime: TimeOfDay(
+                                    hour: settings.dailyReminderHour,
+                                    minute: settings.dailyReminderMinute,
+                                  ),
+                                );
+                                if (picked != null) {
+                                  await controller.updateSettings(
+                                    settings.copyWith(
+                                      dailyReminderEnabled: true,
+                                      dailyReminderHour: picked.hour,
+                                      dailyReminderMinute: picked.minute,
+                                    ),
+                                  );
+                                }
+                              },
+                              icon:
+                                  const Icon(Icons.schedule_rounded, size: 16),
+                              label: Text(settings.formattedDailyReminderTime),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await controller.sendTestSystemNotification();
+                              },
+                              icon: const Icon(
+                                Icons.notifications_active_outlined,
+                                size: 16,
+                              ),
+                              label: const Text('TEST ALERT'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 24),
+                      const Text(
+                        'OFFLINE DATA BACKUP',
+                        style: AppTypography.systemTag,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Export your full character progression as JSON or restore from a previous backup.',
+                        style: AppTypography.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final json = controller.exportBackupJson();
+                                await Clipboard.setData(
+                                  ClipboardData(text: json),
+                                );
+                                if (sheetContext.mounted) {
+                                  Navigator.of(sheetContext).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Backup JSON copied to clipboard.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.copy_rounded, size: 16),
+                              label: const Text('COPY BACKUP'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.of(sheetContext).pop();
+                                _showRestoreBackupDialog(context);
+                              },
+                              icon: const Icon(Icons.restore_rounded, size: 16),
+                              label: const Text('RESTORE'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const AwakeningOnboardingScreen(
+                                  isReplay: true,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                          ),
+                          label: const Text('REPLAY AWAKENING INTRO'),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
               },
             ),
           ),
@@ -648,7 +832,7 @@ class CharacterScreen extends StatelessWidget {
                       maxLines: 5,
                       style: const TextStyle(fontSize: 12),
                       decoration: InputDecoration(
-                        hintText: '{"schemaVersion": 3, ...}',
+                        hintText: '{"schemaVersion": 8, ...}',
                         errorText: errorText,
                       ),
                     ),
@@ -679,5 +863,66 @@ class CharacterScreen extends StatelessWidget {
         );
       },
     ).whenComplete(textController.dispose);
+  }
+}
+
+class _HudIconButton extends StatelessWidget {
+  const _HudIconButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.accentColor,
+    required this.onPressed,
+    this.showNotificationDot = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onPressed;
+  final bool showNotificationDot;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          padding: const EdgeInsets.all(9),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          style: IconButton.styleFrom(
+            backgroundColor: AppColors.abyss.withValues(alpha: 0.72),
+            side: BorderSide(
+              color: accentColor.withValues(alpha: 0.42),
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          icon: Icon(icon, size: 19, color: accentColor),
+        ),
+        if (showNotificationDot)
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.warning,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.warning.withValues(alpha: 0.8),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }

@@ -30,7 +30,7 @@ class _CustomizeAttributeSheetState extends State<CustomizeAttributeSheet> {
   late final TextEditingController _descController;
   late String _selectedIconKey;
   late int _selectedColorHex;
-  bool _showFineTune = false;
+  bool _showFineTune = true;
 
   @override
   void initState() {
@@ -110,7 +110,7 @@ class _CustomizeAttributeSheetState extends State<CustomizeAttributeSheet> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Updates propagate across Tasks, World, and Collection while preserving all earned XP.',
+                    'Customize name, highlight color, and icon across your Status HUD, Tasks, and Radar while preserving all earned XP.',
                     style: AppTypography.bodySmall,
                   ),
                   const SizedBox(height: 16),
@@ -132,9 +132,9 @@ class _CustomizeAttributeSheetState extends State<CustomizeAttributeSheet> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Upfront Essential 2: Accent Color
+                  // Upfront Essential 2: Highlight Color
                   Text(
-                    'ACCENT COLOR',
+                    'HIGHLIGHT COLOR',
                     style: AppTypography.caption.copyWith(
                       letterSpacing: 1.2,
                       color: AppColors.textSecondary,

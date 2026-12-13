@@ -1,0 +1,954 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+import '../../../core/constants/attribute_icons.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_typography.dart';
+import '../../../core/widgets/glow_progress_bar.dart';
+import '../../../data/models/activity.dart';
+import '../../../data/models/character_attribute.dart';
+import '../../../state/app_scope.dart';
+
+/// Two-stage interactive overlay anchored right above the 5-attribute footer dock:
+/// - **Stage 1 (Inspect & Highlight):** Compact floating HUD pill with attribute
+///   name, level, mini XP bar, `Tasks (count)` toggle, quick `+` button, and edit button.
+/// - **Stage 2 (Expandable Task Drawer):** Translucent holographic System drawer
+///   with one-tap task completion checkboxes, quantity logging, Focus Chamber
+///   integration, and smooth opacity fade during the completion shockwave.
+class AttributeTaskOverlay extends StatefulWidget {
+  const AttributeTaskOverlay({
+    super.key,
+    required this.attribute,
+    required this.isExpanded,
+    required this.isShockwaveFading,
+    required this.onExpandDrawer,
+    required this.onCollapseDrawer,
+    required this.onQuickCreateTask,
+    required this.onCustomizeAttribute,
+    required this.onCompleteActivity,
+    required this.onLogQuantity,
+    required this.onEditActivity,
+    required this.onDeleteActivity,
+    required this.onStartFocus,
+    required this.onReopenTask,
+  });
+
+  final CharacterAttribute attribute;
+  final bool isExpanded;
+  final bool isShockwaveFading;
+  final VoidCallback onExpandDrawer;
+  final VoidCallback onCollapseDrawer;
+  final VoidCallback onQuickCreateTask;
+  final VoidCallback onCustomizeAttribute;
+  final Future<void> Function(Activity activity) onCompleteActivity;
+  final ValueChanged<Activity> onLogQuantity;
+  final ValueChanged<Activity> onEditActivity;
+  final ValueChanged<Activity> onDeleteActivity;
+  final ValueChanged<Activity> onStartFocus;
+  final ValueChanged<Activity> onReopenTask;
+
+  @override
+  State<AttributeTaskOverlay> createState() => _AttributeTaskOverlayState();
+}
+
+class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
+  bool _showCompleted = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.08),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: widget.isExpanded
+          ? _buildStage2Drawer(context)
+          : _buildStage1Pill(context),
+    );
+  }
+
+  Widget _buildStage1Pill(BuildContext context) {
+    final controller = AppScope.of(context);
+    final attr = widget.attribute;
+    final accent = attr.color;
+    final activeTasks = controller.activeActivitiesForAttribute(attr.id);
+    final progress = controller.progression.attributeProgressRatio(attr);
+    final xpToNext = controller.progression.attributeXpToNextLevel(attr.level);
+
+    return Padding(
+      key: ValueKey('stage1_pill_${attr.id}'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceRpg.withValues(alpha: 0.84),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: accent.withValues(alpha: 0.6),
+                width: 1.1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.2),
+                  blurRadius: 18,
+                  spreadRadius: -4,
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                // Attribute icon badge
+                InkWell(
+                  onTap: widget.onCustomizeAttribute,
+                  borderRadius: BorderRadius.circular(11),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Icon(
+                      AttributeIcons.resolve(attr.iconKey),
+                      size: 19,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+
+                // Attribute name, level, and mini XP progress bar
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onCustomizeAttribute,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                attr.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.titleSmall.copyWith(
+                                  color: AppColors.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'LV.${attr.level}',
+                              style: AppTypography.statValue.copyWith(
+                                fontSize: 11,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 12,
+                              color: AppColors.textMuted,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        GlowProgressBar(
+                          progress: progress,
+                          color: accent,
+                          height: 4.5,
+                          showGlow: true,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${attr.currentXp} / $xpToNext XP',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 9.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 8),
+
+                // Tasks (count) button to expand Stage 2 drawer
+                Material(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(11),
+                  child: InkWell(
+                    key: const ValueKey('stage1_tasks_button'),
+                    onTap: widget.onExpandDrawer,
+                    borderRadius: BorderRadius.circular(11),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: Text(
+                        'Tasks (${activeTasks.length})',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 6),
+
+                // Quick '+' button to create a task with active attribute pre-selected
+                Material(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(11),
+                  child: InkWell(
+                    key: const ValueKey('stage1_add_button'),
+                    onTap: widget.onQuickCreateTask,
+                    borderRadius: BorderRadius.circular(11),
+                    child: const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 21,
+                        color: AppColors.abyss,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStage2Drawer(BuildContext context) {
+    final controller = AppScope.of(context);
+    final attr = widget.attribute;
+    final accent = attr.color;
+    final activeTasks = controller.activeActivitiesForAttribute(attr.id);
+    final completedTasks = controller.completedActivitiesForAttribute(attr.id);
+    final progress = controller.progression.attributeProgressRatio(attr);
+    final xpToNext = controller.progression.attributeXpToNextLevel(attr.level);
+    final maxHeight = MediaQuery.of(context).size.height * 0.56;
+
+    return IgnorePointer(
+      key: ValueKey('stage2_drawer_${attr.id}'),
+      ignoring: widget.isShockwaveFading,
+      child: AnimatedOpacity(
+        opacity: widget.isShockwaveFading ? 0.10 : 1.0,
+        duration: Duration(
+          milliseconds: widget.isShockwaveFading ? 180 : 300,
+        ),
+        curve: Curves.easeInOut,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceRpg.withValues(alpha: 0.80),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.58),
+                      width: 1.15,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.18),
+                        blurRadius: 24,
+                        spreadRadius: -6,
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Drawer Header
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Drag/collapse handle
+                            GestureDetector(
+                              onTap: widget.onCollapseDrawer,
+                              child: Container(
+                                width: 38,
+                                height: 3.5,
+                                margin: const EdgeInsets.only(bottom: 10),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: accent.withValues(alpha: 0.55),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    AttributeIcons.resolve(attr.iconKey),
+                                    size: 18,
+                                    color: accent,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              attr.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.titleMedium
+                                                  .copyWith(fontSize: 15),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 7),
+                                          Text(
+                                            'LV.${attr.level}',
+                                            style: AppTypography.statValue
+                                                .copyWith(
+                                              color: accent,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: GlowProgressBar(
+                                              progress: progress,
+                                              color: accent,
+                                              height: 4.5,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            '${attr.currentXp}/$xpToNext XP',
+                                            style:
+                                                AppTypography.caption.copyWith(
+                                              fontSize: 10,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  tooltip: 'Customize Attribute',
+                                  onPressed: widget.onCustomizeAttribute,
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.tune_rounded,
+                                    size: 18,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                Material(
+                                  color: accent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: InkWell(
+                                    key: const ValueKey('stage2_add_button'),
+                                    onTap: widget.onQuickCreateTask,
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: const SizedBox(
+                                      width: 32,
+                                      height: 32,
+                                      child: Icon(
+                                        Icons.add_rounded,
+                                        size: 19,
+                                        color: AppColors.abyss,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  key: const ValueKey('stage2_collapse_button'),
+                                  tooltip: 'Collapse Drawer',
+                                  onPressed: widget.onCollapseDrawer,
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 22,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      Divider(
+                        height: 1,
+                        color: accent.withValues(alpha: 0.22),
+                      ),
+
+                      // Scrollable Task Checklist
+                      Flexible(
+                        child: activeTasks.isEmpty && completedTasks.isEmpty
+                            ? _buildEmptyState(accent, attr.name)
+                            : ListView(
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  10,
+                                  12,
+                                  12,
+                                ),
+                                children: [
+                                  if (activeTasks.isEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'All active ${attr.name} objectives cleared.',
+                                          style: AppTypography.bodySmall,
+                                        ),
+                                      ),
+                                    ),
+                                  for (final activity in activeTasks) ...[
+                                    _DrawerTaskTile(
+                                      activity: activity,
+                                      attribute: attr,
+                                      completionsToday: controller
+                                          .completionsTodayForActivity(
+                                        activity.id,
+                                      ),
+                                      quantityToday: controller
+                                          .quantityTodayForActivity(
+                                        activity.id,
+                                      ),
+                                      streakDays: controller
+                                          .streakDaysForActivity(activity.id),
+                                      isDoneTodayOnce: controller
+                                          .isDailyOnceCompletedToday(activity),
+                                      onComplete: () =>
+                                          widget.onCompleteActivity(activity),
+                                      onLogQuantity: () =>
+                                          widget.onLogQuantity(activity),
+                                      onEdit: () =>
+                                          widget.onEditActivity(activity),
+                                      onDelete: () =>
+                                          widget.onDeleteActivity(activity),
+                                      onStartFocus: () =>
+                                          widget.onStartFocus(activity),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (completedTasks.isNotEmpty) ...[
+                                    InkWell(
+                                      onTap: () => setState(
+                                        () => _showCompleted = !_showCompleted,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 6,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Text(
+                                              'COMPLETED (${completedTasks.length})',
+                                              style: AppTypography.caption
+                                                  .copyWith(
+                                                letterSpacing: 1.1,
+                                                color: AppColors.textMuted,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Icon(
+                                              _showCompleted
+                                                  ? Icons
+                                                      .keyboard_arrow_up_rounded
+                                                  : Icons
+                                                      .keyboard_arrow_down_rounded,
+                                              size: 16,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (_showCompleted)
+                                      for (final done in completedTasks) ...[
+                                        _DrawerTaskTile(
+                                          activity: done,
+                                          attribute: attr,
+                                          completionsToday: 0,
+                                          quantityToday: 0,
+                                          streakDays: 0,
+                                          isDoneTodayOnce: false,
+                                          onComplete: () async {},
+                                          onLogQuantity: () {},
+                                          onEdit: () =>
+                                              widget.onEditActivity(done),
+                                          onDelete: () =>
+                                              widget.onDeleteActivity(done),
+                                          onReopen: () =>
+                                              widget.onReopenTask(done),
+                                        ),
+                                        const SizedBox(height: 8),
+                                      ],
+                                  ],
+                                ],
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(Color accent, String attrName) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.task_alt_rounded,
+            size: 32,
+            color: accent.withValues(alpha: 0.65),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'No $attrName Objectives Yet',
+            style: AppTypography.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Register a habit or task to begin charging this attribute.',
+            textAlign: TextAlign.center,
+            style: AppTypography.caption.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: accent.withValues(alpha: 0.2),
+              side: BorderSide(color: accent.withValues(alpha: 0.75)),
+            ),
+            onPressed: widget.onQuickCreateTask,
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: Text('ADD $attrName TASK'.toUpperCase()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact one-tap checklist row inside the translucent Stage 2 task drawer.
+class _DrawerTaskTile extends StatelessWidget {
+  const _DrawerTaskTile({
+    required this.activity,
+    required this.attribute,
+    required this.completionsToday,
+    required this.quantityToday,
+    required this.streakDays,
+    required this.isDoneTodayOnce,
+    required this.onComplete,
+    required this.onLogQuantity,
+    required this.onEdit,
+    required this.onDelete,
+    this.onStartFocus,
+    this.onReopen,
+  });
+
+  final Activity activity;
+  final CharacterAttribute attribute;
+  final int completionsToday;
+  final int quantityToday;
+  final int streakDays;
+  final bool isDoneTodayOnce;
+  final Future<void> Function() onComplete;
+  final VoidCallback onLogQuantity;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final VoidCallback? onStartFocus;
+  final VoidCallback? onReopen;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = attribute.color;
+    final isCompletedTask = activity.isCompleted;
+    final isLockedDone = isCompletedTask || isDoneTodayOnce;
+    final rule = activity.trackingRule;
+    final isQuantity =
+        activity.isHabit && rule.mode == TrackingMode.quantityBased;
+    final isMultiWithTarget = activity.isHabit &&
+        rule.mode == TrackingMode.dailyMultiple &&
+        (rule.targetCount ?? 0) > 0;
+    final target = rule.targetCount ?? 1;
+    final unit = (rule.unitLabel?.trim().isNotEmpty == true)
+        ? rule.unitLabel!.trim()
+        : 'units';
+
+    double? progress;
+    String? progressLabel;
+    if (isQuantity) {
+      progress = (quantityToday / target).clamp(0.0, 1.0);
+      progressLabel = '$quantityToday / $target $unit';
+    } else if (isMultiWithTarget) {
+      progress = (completionsToday / target).clamp(0.0, 1.0);
+      progressLabel = '$completionsToday / $target today';
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
+      decoration: BoxDecoration(
+        color: AppColors.abyss.withValues(alpha: isLockedDone ? 0.45 : 0.72),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(
+          color: isLockedDone
+              ? AppColors.borderSubtle.withValues(alpha: 0.45)
+              : accent.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              // One-tap completion checkbox / quantity add button
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('task_check_${activity.id}'),
+                  onTap: isLockedDone
+                      ? null
+                      : () {
+                          if (isQuantity) {
+                            onLogQuantity();
+                          } else {
+                            onComplete();
+                          }
+                        },
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: isLockedDone
+                          ? AppColors.success.withValues(alpha: 0.2)
+                          : accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: isLockedDone
+                            ? AppColors.success
+                            : accent.withValues(alpha: 0.8),
+                        width: 1.4,
+                      ),
+                    ),
+                    child: Icon(
+                      isLockedDone
+                          ? Icons.check_rounded
+                          : (isQuantity
+                              ? Icons.add_rounded
+                              : Icons.check_rounded),
+                      size: 16,
+                      color: isLockedDone
+                          ? AppColors.success
+                          : accent.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Task title + compact metadata badges
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      activity.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleSmall.copyWith(
+                        fontSize: 13.5,
+                        decoration: isCompletedTask
+                            ? TextDecoration.lineThrough
+                            : null,
+                        color: isLockedDone
+                            ? AppColors.textMuted
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '+${activity.xpReward} XP',
+                          style: AppTypography.statValue.copyWith(
+                            fontSize: 10.5,
+                            color: AppColors.cyan,
+                          ),
+                        ),
+                        Text(
+                          activity.isHabit ? '· Habit' : '· Task',
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 10,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        if (activity.isHabit &&
+                            !isQuantity &&
+                            !isMultiWithTarget &&
+                            completionsToday > 0)
+                          Text(
+                            '· $completionsToday× today',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 10,
+                              color: AppColors.success,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        if (activity.isHabit && streakDays >= 2)
+                          Text(
+                            '🔥 ${streakDays}d',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 10,
+                              color: AppColors.warning,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        if (activity.isHabit && !activity.isScheduledEveryDay)
+                          Text(
+                            '· ${activity.scheduleSummary}',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 9.8,
+                              color: AppColors.iceBlue,
+                            ),
+                          ),
+                        if (!isCompletedTask && activity.hasReminder)
+                          Text(
+                            '· ${activity.formattedReminderTime!}',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 9.8,
+                              color: AppColors.cyan,
+                            ),
+                          ),
+                        if (isDoneTodayOnce)
+                          Text(
+                            '· Done Today',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 10,
+                              color: AppColors.success,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Quick Focus Chamber button
+              if (!isLockedDone && onStartFocus != null)
+                IconButton(
+                  tooltip: 'Focus Chamber',
+                  onPressed: onStartFocus,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(),
+                  icon: const Icon(
+                    Icons.timer_outlined,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+
+              // Overflow menu (Focus, Edit, Reopen, Delete)
+              PopupMenuButton<String>(
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+                padding: EdgeInsets.zero,
+                color: AppColors.surfaceCleanElevated,
+                onSelected: (value) {
+                  if (value == 'focus') onStartFocus?.call();
+                  if (value == 'edit') onEdit();
+                  if (value == 'reopen') onReopen?.call();
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (_) => [
+                  if (!isLockedDone && onStartFocus != null)
+                    const PopupMenuItem(
+                      value: 'focus',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 17,
+                            color: AppColors.cyan,
+                          ),
+                          SizedBox(width: 10),
+                          Text('Focus Chamber'),
+                        ],
+                      ),
+                    ),
+                  if (!isCompletedTask)
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 17),
+                          SizedBox(width: 10),
+                          Text('Edit'),
+                        ],
+                      ),
+                    ),
+                  if (isCompletedTask && onReopen != null)
+                    const PopupMenuItem(
+                      value: 'reopen',
+                      child: Row(
+                        children: [
+                          Icon(Icons.replay_rounded, size: 17),
+                          SizedBox(width: 10),
+                          Text('Re-open Task'),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          size: 17,
+                          color: AppColors.danger,
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Delete',
+                          style: TextStyle(color: AppColors.danger),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+
+          if (progress != null && progressLabel != null) ...[
+            const SizedBox(height: 7),
+            Padding(
+              padding: const EdgeInsets.only(left: 38, right: 8),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        progressLabel,
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 10,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        '${(progress * 100).round()}%',
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 10,
+                          color: accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  GlowProgressBar(
+                    progress: progress,
+                    color: progress >= 1.0 ? AppColors.success : accent,
+                    height: 4,
+                    showGlow: false,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

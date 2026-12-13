@@ -1,17 +1,224 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:project_awakening/app.dart';
 import 'package:project_awakening/core/theme/app_colors.dart';
 import 'package:project_awakening/core/theme/app_theme.dart';
 import 'package:project_awakening/core/widgets/system_notification_banner.dart';
 import 'package:project_awakening/core/widgets/xp_burst_overlay.dart';
 import 'package:project_awakening/data/models/activity.dart';
+import 'package:project_awakening/data/models/app_snapshot.dart';
 import 'package:project_awakening/data/models/character_attribute.dart';
 import 'package:project_awakening/data/models/system_settings.dart';
+import 'package:project_awakening/data/repositories/app_data_repository.dart';
+import 'package:project_awakening/domain/services/local_notification_service.dart';
+import 'package:project_awakening/domain/services/system_feedback_service.dart';
 import 'package:project_awakening/features/tasks/widgets/activity_card.dart';
 import 'package:project_awakening/state/app_controller.dart';
 
+class _InMemoryRepository implements AppDataRepository {
+  _InMemoryRepository(this._snapshot);
+
+  AppSnapshot _snapshot;
+
+  @override
+  Future<AppSnapshot> loadSnapshot() async => _snapshot;
+
+  @override
+  Future<void> saveSnapshot(AppSnapshot snapshot) async {
+    _snapshot = snapshot;
+  }
+}
+
+class _NoOpNotificationService extends LocalNotificationService {
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<bool> requestPermissions() async => false;
+
+  @override
+  Future<bool> sendTestSystemAlert() async => false;
+
+  @override
+  Future<void> syncSchedules({
+    required SystemSettings settings,
+    required List<Activity> activities,
+  }) async {}
+}
+
+class _NoOpFeedbackService extends SystemFeedbackService {
+  const _NoOpFeedbackService();
+
+  @override
+  Future<void> onObjectiveRegistered(SystemSettings settings) async {}
+
+  @override
+  Future<void> onObjectiveCompleted(SystemSettings settings) async {}
+
+  @override
+  Future<void> onLevelUp(SystemSettings settings) async {}
+}
+
 void main() {
+  test('AppSnapshot.fromJson cleanly migrates legacy v7 data to schema v8', () {
+    final legacyJson = {
+      'schemaVersion': 7,
+      'lastModifiedAt': '2026-01-01T10:00:00.000',
+      'onboardingCompleted': true,
+      'character': {
+        'id': 'character_primary',
+        'name': 'Jin',
+        'level': 6,
+        'currentXp': 40,
+        'totalXp': 900,
+        'activeTitle': 'D-Rank Vanguard',
+        'avatarStyleKey': 'sentinel_crest',
+        'createdAt': '2026-01-01T00:00:00.000',
+        'updatedAt': '2026-01-01T10:00:00.000',
+      },
+      'attributes': CharacterAttribute.defaults()
+          .map((a) => a.toJson())
+          .toList(),
+      'equipmentSlots': [
+        {'id': 'slot_weapon', 'type': 'weapon', 'label': 'Weapon', 'equippedItemName': 'Cobalt Edge'},
+        {'id': 'slot_aura', 'type': 'aura', 'label': 'Aura', 'equippedItemName': 'Astral Resonance'},
+      ],
+      'cosmetics': [
+        {
+          'id': 'cos_aura_violet',
+          'name': 'Astral Resonance',
+          'slotType': 'aura',
+          'unlockedAt': '2026-01-01T09:00:00.000',
+        },
+      ],
+      'grandQuests': [
+        {'id': 'q1', 'title': 'Old Quest'},
+      ],
+      'realmTrials': [
+        {'id': 't1', 'title': 'Old Trial'},
+      ],
+    };
+
+    final migrated = AppSnapshot.fromJson(legacyJson);
+    expect(migrated.schemaVersion, AppSnapshot.currentSchemaVersion);
+    expect(migrated.character.name, 'Jin');
+    expect(migrated.character.level, 6);
+    expect(migrated.character.activeAuraId, 'aura_astral_resonance');
+    expect(
+      migrated.auras
+          .firstWhere((a) => a.id == 'aura_astral_resonance')
+          .isUnlocked,
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'Portrait Anatomical Status HUD, 5-slot dock, two-stage drawer & completion shockwave work cleanly on narrow screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.now();
+      final seedTask = Activity(
+        id: 'act_str_1',
+        title: 'Push-up Session',
+        description: '3 sets of 20',
+        type: ActivityType.task,
+        attributeId: 'attr_strength',
+        xpReward: 35,
+        trackingRule: const TrackingRule(mode: TrackingMode.singleCompletion),
+        status: ActivityStatus.active,
+        completionCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final initialSnapshot = AppSnapshot.initial(now: now).copyWith(
+        onboardingCompleted: true,
+        activities: [seedTask],
+        settings: const SystemSettings(
+          visualEffectsEnabled: true,
+          reducedMotion: true,
+          soundEffectsEnabled: false,
+        ),
+      );
+
+      final controller = AppController(
+        repository: _InMemoryRepository(initialSnapshot),
+        notificationService: _NoOpNotificationService(),
+        feedbackService: const _NoOpFeedbackService(),
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(ProjectAwakeningApp(controller: controller));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Verify Top-Left HUD & 5-slot bottom dock render without overflow
+      expect(find.byKey(const ValueKey('top_left_identity_hud')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock_attr_strength')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock_attr_intelligence')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock_attr_discipline')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock_attr_soul')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock_attr_achievement')), findsOneWidget);
+      expect(find.text('STR 1'), findsOneWidget);
+
+      // Stage 1: Tap Strength slot -> Floating HUD pill appears with Tasks (1) and +
+      await tester.tap(find.byKey(const ValueKey('dock_attr_strength')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tasks (1)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stage1_add_button')), findsOneWidget);
+
+      // Stage 2: Tap Tasks (1) -> Translucent task drawer expands showing task
+      await tester.tap(find.byKey(const ValueKey('stage1_tasks_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Push-up Session'), findsOneWidget);
+
+      // Complete task -> awards XP & triggers shockwave fade-out then restore
+      await tester.tap(find.byKey(const ValueKey('task_check_act_str_1')));
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(controller.character.totalXp, 35);
+      expect(controller.attributeByKey('strength').totalXp, 35);
+
+      // Wait for shockwave timer + XP burst/notice timers to finish cleanly
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Tap active Strength slot again -> deselects and hides drawer
+      await tester.tap(find.byKey(const ValueKey('dock_attr_strength')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('stage1_tasks_button')), findsNothing);
+      expect(find.byKey(const ValueKey('stage2_collapse_button')), findsNothing);
+
+      // Open Top-Right Radar/Chronicle modal and close cleanly
+      await tester.tap(find.byKey(const ValueKey('hud_radar_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Radar'), findsOneWidget);
+      expect(find.text('Chronicle'), findsOneWidget);
+      await tester.tap(find.text('Chronicle'));
+      await tester.pumpAndSettle();
+      expect(find.text('SYSTEM CHRONICLE'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly
+      await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Awards'), findsOneWidget);
+      expect(find.text('Titles'), findsOneWidget);
+      expect(find.text('Auras'), findsOneWidget);
+      expect(find.text('Badges'), findsOneWidget);
+      expect(find.text('Daily'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'ActivityCard does not overflow on narrow screens or with long attribute names',
     (tester) async {
@@ -156,7 +363,6 @@ void main() {
         );
       }
 
-      // Let timers complete cleanly so test teardown has no pending timers
       await tester.pump(const Duration(seconds: 4));
     },
   );

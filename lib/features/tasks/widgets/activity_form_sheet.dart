@@ -15,9 +15,11 @@ class ActivityFormSheet extends StatefulWidget {
   const ActivityFormSheet({
     super.key,
     this.existingActivity,
+    this.initialAttributeId,
   });
 
   final Activity? existingActivity;
+  final String? initialAttributeId;
 
   @override
   State<ActivityFormSheet> createState() => _ActivityFormSheetState();
@@ -95,6 +97,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     if (!_initialized) {
       final controller = AppScope.read(context);
       _selectedAttributeId = widget.existingActivity?.attributeId ??
+          widget.initialAttributeId ??
           controller.attributes.first.id;
       _initialized = true;
     }

@@ -52,19 +52,23 @@ class AttributeRadarCard extends StatelessWidget {
             children: [
               Icon(Icons.radar_rounded, size: 16, color: auraColor),
               const SizedBox(width: 8),
-              Text(
-                'ATTRIBUTE RESONANCE',
-                style: AppTypography.systemTag.copyWith(
-                  fontSize: 10.5,
-                  color: auraColor,
+              Expanded(
+                child: Text(
+                  'ATTRIBUTE RESONANCE',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.systemTag.copyWith(
+                    fontSize: 10.5,
+                    color: auraColor,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
-                'BALANCE CHART',
+                'BALANCE',
                 style: AppTypography.caption.copyWith(
                   fontSize: 9.5,
-                  letterSpacing: 1.0,
+                  letterSpacing: 0.8,
                 ),
               ),
             ],

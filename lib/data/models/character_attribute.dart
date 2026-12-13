@@ -37,6 +37,23 @@ class CharacterAttribute {
 
   Color get color => Color(colorHex);
 
+  /// Compact 3-letter uppercase code (e.g. `STR`, `INT`, `DIS`, `SOU`, `ACH`)
+  /// so all 5 attribute slots fit comfortably in the portrait bottom dock even
+  /// after custom user renaming.
+  String get shortCode {
+    final cleaned = name.trim().replaceAll(RegExp(r'[^A-Za-z0-9 ]'), '');
+    if (cleaned.isEmpty) return 'ATR';
+    final words = cleaned.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.length >= 2) {
+      final initials = words.take(3).map((w) => w[0]).join();
+      if (initials.length >= 2) {
+        return initials.toUpperCase();
+      }
+    }
+    final upper = words.first.toUpperCase();
+    return upper.length <= 3 ? upper : upper.substring(0, 3);
+  }
+
   static List<CharacterAttribute> defaults({DateTime? now}) {
     final timestamp = now ?? DateTime.now();
     return [

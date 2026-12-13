@@ -1,19 +1,18 @@
 import 'achievement.dart';
 import 'activity.dart';
 import 'activity_completion.dart';
+import 'aura_style.dart';
 import 'character_attribute.dart';
 import 'character_profile.dart';
-import 'cosmetic_item.dart';
 import 'daily_directive.dart';
-import 'equipment_slot.dart';
-import 'grand_quest.dart';
 import 'honor_badge.dart';
-import 'realm_trial.dart';
 import 'system_settings.dart';
 
-/// Complete persisted state envelope with schema versioning and cloud-sync metadata.
+/// Complete persisted state envelope with schema versioning and offline backup support.
 ///
-/// Backward compatible with Schema v1–v4 snapshots.
+/// Backward compatible with legacy Schema v1–v7 snapshots (migrating legacy
+/// cosmetics/equipment aura selections into AuraStyle while preserving all
+/// character XP, attributes, tasks, habits, and unlocked progression).
 class AppSnapshot {
   const AppSnapshot({
     required this.schemaVersion,
@@ -24,12 +23,8 @@ class AppSnapshot {
     required this.attributes,
     required this.activities,
     required this.completions,
-    required this.grandQuests,
     required this.achievements,
-    required this.equipmentSlots,
-    required this.cosmetics,
-    required this.discoveredRegionIds,
-    required this.realmTrials,
+    required this.auras,
     required this.honorBadges,
     required this.dailyDirective,
     required this.totalFocusMinutes,
@@ -37,7 +32,7 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 7;
+  static const int currentSchemaVersion = 8;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -47,12 +42,8 @@ class AppSnapshot {
   final List<CharacterAttribute> attributes;
   final List<Activity> activities;
   final List<ActivityCompletion> completions;
-  final List<GrandQuest> grandQuests;
   final List<Achievement> achievements;
-  final List<EquipmentSlot> equipmentSlots;
-  final List<CosmeticItem> cosmetics;
-  final List<String> discoveredRegionIds;
-  final List<RealmTrial> realmTrials;
+  final List<AuraStyle> auras;
   final List<HonorBadge> honorBadges;
   final DailyDirectiveState dailyDirective;
   final int totalFocusMinutes;
@@ -70,12 +61,8 @@ class AppSnapshot {
       attributes: CharacterAttribute.defaults(now: timestamp),
       activities: const [],
       completions: const [],
-      grandQuests: const [],
       achievements: Achievement.defaults(),
-      equipmentSlots: EquipmentSlot.defaults(),
-      cosmetics: CosmeticItem.catalog(initialUnlockTime: timestamp),
-      discoveredRegionIds: const ['region_sanctuary'],
-      realmTrials: RealmTrial.catalog(),
+      auras: AuraStyle.catalog(initialUnlockTime: timestamp),
       honorBadges: HonorBadge.catalog(),
       dailyDirective: DailyDirectiveState.forDate(timestamp),
       totalFocusMinutes: 0,
@@ -92,12 +79,8 @@ class AppSnapshot {
     List<CharacterAttribute>? attributes,
     List<Activity>? activities,
     List<ActivityCompletion>? completions,
-    List<GrandQuest>? grandQuests,
     List<Achievement>? achievements,
-    List<EquipmentSlot>? equipmentSlots,
-    List<CosmeticItem>? cosmetics,
-    List<String>? discoveredRegionIds,
-    List<RealmTrial>? realmTrials,
+    List<AuraStyle>? auras,
     List<HonorBadge>? honorBadges,
     DailyDirectiveState? dailyDirective,
     int? totalFocusMinutes,
@@ -113,12 +96,8 @@ class AppSnapshot {
       attributes: attributes ?? this.attributes,
       activities: activities ?? this.activities,
       completions: completions ?? this.completions,
-      grandQuests: grandQuests ?? this.grandQuests,
       achievements: achievements ?? this.achievements,
-      equipmentSlots: equipmentSlots ?? this.equipmentSlots,
-      cosmetics: cosmetics ?? this.cosmetics,
-      discoveredRegionIds: discoveredRegionIds ?? this.discoveredRegionIds,
-      realmTrials: realmTrials ?? this.realmTrials,
+      auras: auras ?? this.auras,
       honorBadges: honorBadges ?? this.honorBadges,
       dailyDirective: dailyDirective ?? this.dailyDirective,
       totalFocusMinutes: totalFocusMinutes ?? this.totalFocusMinutes,
@@ -138,12 +117,8 @@ class AppSnapshot {
       'attributes': attributes.map((e) => e.toJson()).toList(),
       'activities': activities.map((e) => e.toJson()).toList(),
       'completions': completions.map((e) => e.toJson()).toList(),
-      'grandQuests': grandQuests.map((e) => e.toJson()).toList(),
       'achievements': achievements.map((e) => e.toJson()).toList(),
-      'equipmentSlots': equipmentSlots.map((e) => e.toJson()).toList(),
-      'cosmetics': cosmetics.map((e) => e.toJson()).toList(),
-      'discoveredRegionIds': discoveredRegionIds,
-      'realmTrials': realmTrials.map((e) => e.toJson()).toList(),
+      'auras': auras.map((e) => e.toJson()).toList(),
       'honorBadges': honorBadges.map((e) => e.toJson()).toList(),
       'dailyDirective': dailyDirective.toJson(),
       'totalFocusMinutes': totalFocusMinutes,
@@ -155,7 +130,7 @@ class AppSnapshot {
   factory AppSnapshot.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
 
-    final character = json['character'] is Map<String, dynamic>
+    var character = json['character'] is Map<String, dynamic>
         ? CharacterProfile.fromJson(json['character'] as Map<String, dynamic>)
         : CharacterProfile.initial(now: now);
 
@@ -177,12 +152,6 @@ class AppSnapshot {
             .toList() ??
         <ActivityCompletion>[];
 
-    final rawGrandQuests = (json['grandQuests'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map(GrandQuest.fromJson)
-            .toList() ??
-        <GrandQuest>[];
-
     final savedAchievements = (json['achievements'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
             .map(Achievement.fromJson)
@@ -190,40 +159,38 @@ class AppSnapshot {
         <Achievement>[];
     final mergedAchievements = _mergeAchievements(savedAchievements);
 
-    final rawEquipment = (json['equipmentSlots'] as List<dynamic>?)
+    // Load v8 `auras` or migrate legacy v1–v7 `cosmetics` list seamlessly.
+    final rawAuraList =
+        (json['auras'] as List<dynamic>?) ?? (json['cosmetics'] as List<dynamic>?);
+    final savedAuras = rawAuraList
             ?.whereType<Map<String, dynamic>>()
-            .map(EquipmentSlot.fromJson)
+            .map(AuraStyle.fromJson)
             .toList() ??
-        EquipmentSlot.defaults();
+        <AuraStyle>[];
+    final mergedAuras = _mergeAuras(savedAuras, now);
 
-    final normalizedEquipment = rawEquipment.map((slot) {
-      if (slot.type == EquipmentSlotType.aura &&
-          slot.equippedItemName == 'Azure Spark (Default)') {
-        return slot.copyWith(equippedItemName: 'Azure Spark');
+    // Migrate legacy equipped Aura name from v1–v7 `equipmentSlots` if needed.
+    if (json['character'] is Map<String, dynamic> &&
+        (json['character'] as Map<String, dynamic>)['activeAuraId'] == null &&
+        json['equipmentSlots'] is List<dynamic>) {
+      final legacyAuraName = _extractLegacyAuraName(
+        json['equipmentSlots'] as List<dynamic>,
+      );
+      if (legacyAuraName != null) {
+        final match = mergedAuras
+            .where((a) => a.name.toLowerCase() == legacyAuraName.toLowerCase())
+            .firstOrNull;
+        if (match != null) {
+          character = character.copyWith(activeAuraId: match.id);
+        }
       }
-      return slot;
-    }).toList();
+    }
 
-    final savedCosmetics = (json['cosmetics'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map(CosmeticItem.fromJson)
-            .toList() ??
-        <CosmeticItem>[];
-    final mergedCosmetics = _mergeCosmetics(savedCosmetics, now);
-
-    final rawRegions = (json['discoveredRegionIds'] as List<dynamic>?)
-            ?.whereType<String>()
-            .toList() ??
-        const <String>['region_sanctuary'];
-    final discoveredRegions =
-        rawRegions.isEmpty ? const ['region_sanctuary'] : rawRegions;
-
-    final savedTrials = (json['realmTrials'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map(RealmTrial.fromJson)
-            .toList() ??
-        <RealmTrial>[];
-    final mergedTrials = _mergeTrials(savedTrials);
+    // Ensure activeAuraId points to a valid catalog entry.
+    final validAuraIds = {for (final a in mergedAuras) a.id};
+    if (!validAuraIds.contains(character.activeAuraId)) {
+      character = character.copyWith(activeAuraId: AuraStyle.defaultAuraId);
+    }
 
     final savedBadges = (json['honorBadges'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
@@ -237,11 +204,9 @@ class AppSnapshot {
       now,
     );
 
-    // Existing v1-v4 players with progress bypass forced onboarding automatically
     final hasExistingProgress = character.totalXp > 0 ||
         rawActivities.isNotEmpty ||
-        rawCompletions.isNotEmpty ||
-        rawGrandQuests.isNotEmpty;
+        rawCompletions.isNotEmpty;
     final onboardingCompleted =
         json['onboardingCompleted'] as bool? ?? hasExistingProgress;
 
@@ -259,14 +224,8 @@ class AppSnapshot {
           : rawAttributes,
       activities: rawActivities,
       completions: rawCompletions,
-      grandQuests: rawGrandQuests,
       achievements: mergedAchievements,
-      equipmentSlots: normalizedEquipment.isEmpty
-          ? EquipmentSlot.defaults()
-          : normalizedEquipment,
-      cosmetics: mergedCosmetics,
-      discoveredRegionIds: discoveredRegions,
-      realmTrials: mergedTrials,
+      auras: mergedAuras,
       honorBadges: mergedBadges,
       dailyDirective: dailyDirective,
       totalFocusMinutes: (json['totalFocusMinutes'] as num?)?.toInt() ?? 0,
@@ -277,6 +236,18 @@ class AppSnapshot {
     );
   }
 
+  static String? _extractLegacyAuraName(List<dynamic> slots) {
+    for (final raw in slots.whereType<Map<String, dynamic>>()) {
+      if (raw['type'] == 'aura') {
+        final name = raw['equippedItemName'] as String?;
+        if (name == null || name.isEmpty) return null;
+        if (name == 'Azure Spark (Default)') return 'Azure Spark';
+        return name;
+      }
+    }
+    return null;
+  }
+
   static List<Achievement> _mergeAchievements(List<Achievement> saved) {
     final savedMap = {for (final a in saved) a.id: a};
     return Achievement.defaults().map((def) {
@@ -285,32 +256,14 @@ class AppSnapshot {
     }).toList();
   }
 
-  static List<CosmeticItem> _mergeCosmetics(
-    List<CosmeticItem> saved,
-    DateTime now,
-  ) {
-    final savedMap = {for (final c in saved) c.id: c};
-    return CosmeticItem.catalog(initialUnlockTime: now).map((def) {
+  static List<AuraStyle> _mergeAuras(List<AuraStyle> saved, DateTime now) {
+    final savedMap = {for (final a in saved) a.id: a};
+    return AuraStyle.catalog(initialUnlockTime: now).map((def) {
       final existing = savedMap[def.id];
       if (existing != null && existing.unlockedAt != null) {
         return def.copyWith(unlockedAt: existing.unlockedAt);
       }
       return def;
-    }).toList();
-  }
-
-  static List<RealmTrial> _mergeTrials(List<RealmTrial> saved) {
-    final savedMap = {for (final t in saved) t.id: t};
-    return RealmTrial.catalog().map((def) {
-      final existing = savedMap[def.id];
-      if (existing == null) return def;
-      return def.copyWith(
-        currentProgress: existing.currentProgress,
-        status: existing.status,
-        acceptedAt: existing.acceptedAt,
-        completedAt: existing.completedAt,
-        trackedAttributeIds: existing.trackedAttributeIds,
-      );
     }).toList();
   }
 

@@ -1,4 +1,5 @@
 import '../../core/constants/progression_config.dart';
+import 'aura_style.dart';
 
 /// Core player character identity and overall progression state.
 class CharacterProfile {
@@ -10,6 +11,7 @@ class CharacterProfile {
     required this.totalXp,
     required this.activeTitle,
     required this.avatarStyleKey,
+    this.activeAuraId = AuraStyle.defaultAuraId,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -21,6 +23,7 @@ class CharacterProfile {
   final int totalXp;
   final String activeTitle;
   final String avatarStyleKey;
+  final String activeAuraId;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -34,6 +37,7 @@ class CharacterProfile {
       totalXp: 0,
       activeTitle: 'The Awakened',
       avatarStyleKey: 'sentinel_crest',
+      activeAuraId: AuraStyle.defaultAuraId,
       createdAt: timestamp,
       updatedAt: timestamp,
     );
@@ -46,6 +50,7 @@ class CharacterProfile {
     int? totalXp,
     String? activeTitle,
     String? avatarStyleKey,
+    String? activeAuraId,
     DateTime? updatedAt,
   }) {
     return CharacterProfile(
@@ -56,6 +61,7 @@ class CharacterProfile {
       totalXp: totalXp ?? this.totalXp,
       activeTitle: activeTitle ?? this.activeTitle,
       avatarStyleKey: avatarStyleKey ?? this.avatarStyleKey,
+      activeAuraId: activeAuraId ?? this.activeAuraId,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -70,6 +76,7 @@ class CharacterProfile {
       'totalXp': totalXp,
       'activeTitle': activeTitle,
       'avatarStyleKey': avatarStyleKey,
+      'activeAuraId': activeAuraId,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -85,6 +92,8 @@ class CharacterProfile {
       totalXp: (json['totalXp'] as num?)?.toInt() ?? 0,
       activeTitle: json['activeTitle'] as String? ?? 'The Awakened',
       avatarStyleKey: json['avatarStyleKey'] as String? ?? 'sentinel_crest',
+      activeAuraId:
+          json['activeAuraId'] as String? ?? AuraStyle.defaultAuraId,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
     );

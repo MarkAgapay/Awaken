@@ -1,5 +1,5 @@
 /// Tracks cosmetic achievements and unlocked titles derived from real progress,
-/// including multi-tier milestones and attribute-specific build paths.
+/// including multi-tier, long-term, and attribute-specific milestones.
 class Achievement {
   const Achievement({
     required this.id,
@@ -63,6 +63,20 @@ class Achievement {
         rewardTitle: 'Relentless Paragon',
         iconKey: 'star',
       ),
+      Achievement(
+        id: 'ach_500_completions',
+        title: 'Five Hundred Victories',
+        description: 'Log 500 total rewarded completions.',
+        rewardTitle: 'Vanguard Legend',
+        iconKey: 'achievement',
+      ),
+      Achievement(
+        id: 'ach_1000_completions',
+        title: 'Millennium Ascendant',
+        description: 'Log 1,000 total rewarded completions.',
+        rewardTitle: 'Immortal Strider',
+        iconKey: 'star',
+      ),
 
       // -----------------------------------------------------------------------
       // Multi-Tier Character Level Milestones
@@ -85,7 +99,7 @@ class Achievement {
         id: 'ach_char_lv5',
         title: 'Ascendant Aura',
         description: 'Reach Character Level 5 and unlock D-Rank status.',
-        rewardTitle: 'D-Rank Vanguard',
+        rewardTitle: 'D-Rank Initiate',
         iconKey: 'soul',
       ),
       Achievement(
@@ -118,42 +132,49 @@ class Achievement {
       ),
 
       // -----------------------------------------------------------------------
-      // Quests, World, Daily Directives & Focus Multi-Tier Milestones
+      // Habit Streaks, Balanced Builds, Daily Directives & Focus Chamber
       // -----------------------------------------------------------------------
       Achievement(
-        id: 'ach_first_milestone',
-        title: 'Pathfinder',
-        description: 'Complete your first Grand Quest milestone.',
-        rewardTitle: 'Quest Pathfinder',
+        id: 'ach_streak_7',
+        title: 'Seven-Day Resolve',
+        description: 'Sustain a 7-day scheduled streak on any Habit.',
+        rewardTitle: 'Riftwalker',
         iconKey: 'compass',
       ),
       Achievement(
-        id: 'ach_first_quest',
-        title: 'Campaign Victor',
-        description: 'Complete an entire Grand Quest campaign.',
-        rewardTitle: 'Grand Challenger',
-        iconKey: 'target',
+        id: 'ach_streak_30',
+        title: 'Lunar Consistency',
+        description: 'Sustain a 30-day scheduled streak on any Habit.',
+        rewardTitle: 'Iron Vanguard',
+        iconKey: 'flame',
       ),
       Achievement(
-        id: 'ach_three_quests',
-        title: 'Conqueror of Paths',
-        description: 'Complete 3 Grand Quest campaigns.',
-        rewardTitle: 'Campaign Master',
-        iconKey: 'target',
-      ),
-      Achievement(
-        id: 'ach_ten_quests',
-        title: 'Legend of Ten Summits',
-        description: 'Complete 10 Grand Quest campaigns.',
-        rewardTitle: 'Summit Sovereign',
-        iconKey: 'achievement',
-      ),
-      Achievement(
-        id: 'ach_realm_explorer',
-        title: 'Beyond the Gate',
-        description: 'Discover a new territory on the World Realm chart.',
-        rewardTitle: 'Rift Explorer',
+        id: 'ach_streak_100',
+        title: 'Century of Flame',
+        description: 'Sustain a 100-day scheduled streak on any Habit.',
+        rewardTitle: 'Eternal Flamebearer',
         iconKey: 'star',
+      ),
+      Achievement(
+        id: 'ach_balance_lv5',
+        title: 'Fivefold Harmony I',
+        description: 'Elevate all five attributes to at least Level 5.',
+        rewardTitle: 'Harmonized Vessel',
+        iconKey: 'target',
+      ),
+      Achievement(
+        id: 'ach_balance_lv15',
+        title: 'Fivefold Mastery II',
+        description: 'Elevate all five attributes to at least Level 15.',
+        rewardTitle: 'Apex Polymath',
+        iconKey: 'star',
+      ),
+      Achievement(
+        id: 'ach_balance_lv30',
+        title: 'Sovereign Equilibrium III',
+        description: 'Elevate all five attributes to at least Level 30.',
+        rewardTitle: 'True Monarch',
+        iconKey: 'achievement',
       ),
       Achievement(
         id: 'ach_daily_clear',
@@ -197,11 +218,18 @@ class Achievement {
         rewardTitle: 'Grand Savant',
         iconKey: 'soul',
       ),
+      Achievement(
+        id: 'ach_focus_1800',
+        title: 'Timeless Citadel',
+        description: 'Accumulate 1,800 minutes (30 hours) in the Focus Chamber.',
+        rewardTitle: 'Astral Chronomancer',
+        iconKey: 'star',
+      ),
 
       // -----------------------------------------------------------------------
-      // Attribute-Specific Build Trees (Lv. 3, Lv. 7, Lv. 15)
+      // Attribute-Specific High-Difficulty Trees (Lv. 3, 7, 15, 25, 40, 50)
       // -----------------------------------------------------------------------
-      // Strength Build
+      // Strength
       Achievement(
         id: 'ach_str_lv3',
         title: 'Iron Frame I',
@@ -226,8 +254,32 @@ class Achievement {
         iconKey: 'strength',
         category: 'strength',
       ),
+      Achievement(
+        id: 'ach_str_lv25',
+        title: 'Obsidian Colossus IV',
+        description: 'Reach Strength Level 25.',
+        rewardTitle: 'Obsidian Titan',
+        iconKey: 'flame',
+        category: 'strength',
+      ),
+      Achievement(
+        id: 'ach_str_lv40',
+        title: 'Unstoppable Force V',
+        description: 'Reach Strength Level 40.',
+        rewardTitle: 'Colossus Breaker',
+        iconKey: 'flame',
+        category: 'strength',
+      ),
+      Achievement(
+        id: 'ach_str_lv50',
+        title: 'Sovereign of Might VI',
+        description: 'Reach Strength Level 50.',
+        rewardTitle: 'Monarch of Iron',
+        iconKey: 'star',
+        category: 'strength',
+      ),
 
-      // Intelligence Build
+      // Intelligence
       Achievement(
         id: 'ach_int_lv3',
         title: 'Arcane Mind I',
@@ -252,8 +304,32 @@ class Achievement {
         iconKey: 'intelligence',
         category: 'intelligence',
       ),
+      Achievement(
+        id: 'ach_int_lv25',
+        title: 'Aether Codex IV',
+        description: 'Reach Intelligence Level 25.',
+        rewardTitle: 'Chronicle Grandmaster',
+        iconKey: 'book',
+        category: 'intelligence',
+      ),
+      Achievement(
+        id: 'ach_int_lv40',
+        title: 'Astral Polymath V',
+        description: 'Reach Intelligence Level 40.',
+        rewardTitle: 'Luminous Savant',
+        iconKey: 'intelligence',
+        category: 'intelligence',
+      ),
+      Achievement(
+        id: 'ach_int_lv50',
+        title: 'Sovereign of Mind VI',
+        description: 'Reach Intelligence Level 50.',
+        rewardTitle: 'Monarch of Wisdom',
+        iconKey: 'star',
+        category: 'intelligence',
+      ),
 
-      // Discipline Build
+      // Discipline
       Achievement(
         id: 'ach_disc_lv3',
         title: 'Steadfast Vow I',
@@ -278,8 +354,32 @@ class Achievement {
         iconKey: 'discipline',
         category: 'discipline',
       ),
+      Achievement(
+        id: 'ach_disc_lv25',
+        title: 'Monolith Resolve IV',
+        description: 'Reach Discipline Level 25.',
+        rewardTitle: 'Monolith Arbiter',
+        iconKey: 'discipline',
+        category: 'discipline',
+      ),
+      Achievement(
+        id: 'ach_disc_lv40',
+        title: 'Eternal Order V',
+        description: 'Reach Discipline Level 40.',
+        rewardTitle: 'Bastion Sovereign',
+        iconKey: 'discipline',
+        category: 'discipline',
+      ),
+      Achievement(
+        id: 'ach_disc_lv50',
+        title: 'Sovereign of Order VI',
+        description: 'Reach Discipline Level 50.',
+        rewardTitle: 'Monarch of Will',
+        iconKey: 'star',
+        category: 'discipline',
+      ),
 
-      // Soul Build
+      // Soul
       Achievement(
         id: 'ach_soul_lv3',
         title: 'Inner Clarity I',
@@ -304,8 +404,32 @@ class Achievement {
         iconKey: 'soul',
         category: 'soul',
       ),
+      Achievement(
+        id: 'ach_soul_lv25',
+        title: 'Lunar Serenity IV',
+        description: 'Reach Soul Level 25.',
+        rewardTitle: 'Eclipse Transcendent',
+        iconKey: 'heart',
+        category: 'soul',
+      ),
+      Achievement(
+        id: 'ach_soul_lv40',
+        title: 'Radiant Spirit V',
+        description: 'Reach Soul Level 40.',
+        rewardTitle: 'Celestial Oracle',
+        iconKey: 'soul',
+        category: 'soul',
+      ),
+      Achievement(
+        id: 'ach_soul_lv50',
+        title: 'Sovereign of Spirit VI',
+        description: 'Reach Soul Level 50.',
+        rewardTitle: 'Monarch of Serenity',
+        iconKey: 'star',
+        category: 'soul',
+      ),
 
-      // Achievement Build
+      // Achievement (5th attribute)
       Achievement(
         id: 'ach_ach_lv3',
         title: 'Trailblazer I',
@@ -328,6 +452,30 @@ class Achievement {
         description: 'Reach Achievement Level 15.',
         rewardTitle: 'Crown Sovereign',
         iconKey: 'achievement',
+        category: 'achievement',
+      ),
+      Achievement(
+        id: 'ach_ach_lv25',
+        title: 'Apex Banner IV',
+        description: 'Reach Achievement Level 25.',
+        rewardTitle: 'Apex Conqueror',
+        iconKey: 'star',
+        category: 'achievement',
+      ),
+      Achievement(
+        id: 'ach_ach_lv40',
+        title: 'Zenith Strider V',
+        description: 'Reach Achievement Level 40.',
+        rewardTitle: 'Mythic Vanguard',
+        iconKey: 'achievement',
+        category: 'achievement',
+      ),
+      Achievement(
+        id: 'ach_ach_lv50',
+        title: 'Sovereign of Triumph VI',
+        description: 'Reach Achievement Level 50.',
+        rewardTitle: 'Monarch of Glory',
+        iconKey: 'star',
         category: 'achievement',
       ),
     ];

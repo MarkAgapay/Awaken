@@ -77,7 +77,7 @@ class DailyDirectiveBoard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Complete real-life Tasks, Habits, or Quest Milestones today to fulfill each System directive. Resets daily with zero penalties for missed days.',
+                'Complete real-life Tasks or Habits today to fulfill each System directive. Resets daily with zero penalties for missed days.',
                 style: AppTypography.bodySmall,
               ),
               const SizedBox(height: 14),

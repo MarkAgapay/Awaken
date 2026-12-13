@@ -5,24 +5,34 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../data/models/achievement.dart';
-import '../../../data/models/cosmetic_item.dart';
+import '../../../data/models/aura_style.dart';
 import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
+import 'daily_directive_board.dart';
 
-/// Collection screen housing multi-tier & attribute-build Achievements,
-/// equippable Cosmetic Titles, Cosmetic Equipment & Auras, and Honor Badges.
-class CollectionScreen extends StatefulWidget {
-  const CollectionScreen({super.key});
+/// Unified Achievements, Titles, Auras, Badges, and Daily Directives modal
+/// opened from the Top-Right HUD button.
+class ProgressionHubSheet extends StatefulWidget {
+  const ProgressionHubSheet({
+    super.key,
+    this.initialTab = 0,
+  });
+
+  final int initialTab;
 
   @override
-  State<CollectionScreen> createState() => _CollectionScreenState();
+  State<ProgressionHubSheet> createState() => _ProgressionHubSheetState();
 }
 
-class _CollectionScreenState extends State<CollectionScreen> {
-  int _selectedTab = 0;
-
-  /// `null` = All, `'general'` = General, or an attribute key (`'strength'`, etc.).
+class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
+  late int _selectedTab;
   String? _categoryFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTab = widget.initialTab;
+  }
 
   bool _matchesCategory(String category) {
     if (_categoryFilter == null) return true;
@@ -34,51 +44,71 @@ class _CollectionScreenState extends State<CollectionScreen> {
     final controller = AppScope.of(context);
     final attributes = controller.attributes;
     final achievements = controller.achievements;
-    final cosmetics = controller.cosmetics;
+    final auras = controller.auras;
     final badges = controller.honorBadges;
+    final auraColor = controller.activeAuraColor;
+    final claimableDaily = controller.claimableDailyDirectiveCount;
 
     final filteredAchievements =
         achievements.where((a) => _matchesCategory(a.category)).toList();
-    final filteredCosmetics =
-        cosmetics.where((c) => _matchesCategory(c.category)).toList();
+    final filteredAuras =
+        auras.where((a) => _matchesCategory(a.category)).toList();
     final filteredBadges =
         badges.where((b) => _matchesCategory(b.category)).toList();
 
     final unlockedAch = achievements.where((a) => a.isUnlocked).length;
-    final unlockedCos = cosmetics.where((c) => c.isUnlocked).length;
+    final unlockedAuras = auras.where((a) => a.isUnlocked).length;
     final unlockedBadges = badges.where((b) => b.isUnlocked).length;
 
-    final badgeLabel = switch (_selectedTab) {
-      0 => '$unlockedAch / ${achievements.length} UNLOCKED',
-      1 => '${controller.unlockedTitles.length} UNLOCKED',
-      2 => '$unlockedCos / ${cosmetics.length} RELICS',
-      _ => '$unlockedBadges / ${badges.length} BADGES',
+    final statusPill = switch (_selectedTab) {
+      0 => '$unlockedAch / ${achievements.length}',
+      1 => '${controller.unlockedTitles.length} TITLES',
+      2 => '$unlockedAuras / ${auras.length} AURAS',
+      3 => '$unlockedBadges / ${badges.length} BADGES',
+      _ => claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY',
     };
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.rpgBackdropGradient,
-      ),
-      child: SafeArea(
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.86,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '[ ARCHIVE & RELICS ]',
-                    style: AppTypography.systemTag,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.borderSubtle,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          'Collection',
-                          style: AppTypography.titleLarge,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '[ ACHIEVEMENTS & PRESTIGE ]',
+                              style: AppTypography.systemTag.copyWith(
+                                color: auraColor,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Titles, Auras & Milestones',
+                              style: AppTypography.titleLarge,
+                            ),
+                          ],
                         ),
                       ),
                       Container(
@@ -90,15 +120,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           color: AppColors.surfaceRpg,
                           borderRadius: BorderRadius.circular(9),
                           border: Border.all(
-                            color: AppColors.cyan.withValues(alpha: 0.35),
+                            color: auraColor.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Text(
-                          badgeLabel,
+                          statusPill,
                           style: AppTypography.caption.copyWith(
-                            color: AppColors.cyan,
+                            color: auraColor,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
+                            letterSpacing: 0.7,
                           ),
                         ),
                       ),
@@ -106,35 +136,46 @@ class _CollectionScreenState extends State<CollectionScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Sub-navigation segmented selector
+                  // 5-Tab Segmented Switcher
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: AppColors.abyss.withValues(alpha: 0.78),
+                      color: AppColors.abyss.withValues(alpha: 0.8),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppColors.borderSubtle),
                     ),
                     child: Row(
                       children: [
-                        _SegmentButton(
-                          label: 'Achievements',
+                        _HubTabButton(
+                          label: 'Awards',
                           selected: _selectedTab == 0,
+                          accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 0),
                         ),
-                        _SegmentButton(
+                        _HubTabButton(
                           label: 'Titles',
                           selected: _selectedTab == 1,
+                          accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 1),
                         ),
-                        _SegmentButton(
-                          label: 'Cosmetics',
+                        _HubTabButton(
+                          label: 'Auras',
                           selected: _selectedTab == 2,
+                          accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 2),
                         ),
-                        _SegmentButton(
+                        _HubTabButton(
                           label: 'Badges',
                           selected: _selectedTab == 3,
+                          accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 3),
+                        ),
+                        _HubTabButton(
+                          label: 'Daily',
+                          selected: _selectedTab == 4,
+                          accentColor: auraColor,
+                          showDot: claimableDaily > 0,
+                          onTap: () => setState(() => _selectedTab = 4),
                         ),
                       ],
                     ),
@@ -143,53 +184,55 @@ class _CollectionScreenState extends State<CollectionScreen> {
               ),
             ),
 
-            // Build / Attribute path filter pills
-            SizedBox(
-              height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: [
-                  _PathFilterPill(
-                    label: 'All Paths',
-                    color: AppColors.cyan,
-                    selected: _categoryFilter == null,
-                    onTap: () => setState(() => _categoryFilter = null),
-                  ),
-                  const SizedBox(width: 8),
-                  _PathFilterPill(
-                    label: 'General',
-                    color: AppColors.iceBlue,
-                    selected: _categoryFilter == 'general',
-                    onTap: () => setState(
-                      () => _categoryFilter =
-                          _categoryFilter == 'general' ? null : 'general',
+            // Attribute-path filter pills (hidden on Daily tab)
+            if (_selectedTab != 4) ...[
+              SizedBox(
+                height: 32,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    _FilterPill(
+                      label: 'All',
+                      color: auraColor,
+                      selected: _categoryFilter == null,
+                      onTap: () => setState(() => _categoryFilter = null),
                     ),
-                  ),
-                  for (final attr in attributes) ...[
-                    const SizedBox(width: 8),
-                    _PathFilterPill(
-                      label: attr.name,
-                      color: attr.color,
-                      selected: _categoryFilter == attr.key,
+                    const SizedBox(width: 7),
+                    _FilterPill(
+                      label: 'General',
+                      color: AppColors.iceBlue,
+                      selected: _categoryFilter == 'general',
                       onTap: () => setState(
                         () => _categoryFilter =
-                            _categoryFilter == attr.key ? null : attr.key,
+                            _categoryFilter == 'general' ? null : 'general',
                       ),
                     ),
+                    for (final attr in attributes) ...[
+                      const SizedBox(width: 7),
+                      _FilterPill(
+                        label: attr.name,
+                        color: attr.color,
+                        selected: _categoryFilter == attr.key,
+                        onTap: () => setState(
+                          () => _categoryFilter =
+                              _categoryFilter == attr.key ? null : attr.key,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-
-            const SizedBox(height: 10),
+              const SizedBox(height: 10),
+            ],
 
             Expanded(
               child: switch (_selectedTab) {
                 0 => _buildAchievementsList(context, filteredAchievements),
                 1 => _buildTitlesList(context),
-                2 => _buildCosmeticsCatalog(context, filteredCosmetics),
-                _ => _buildBadgesGrid(filteredBadges),
+                2 => _buildAurasList(context, filteredAuras),
+                3 => _buildBadgesGrid(filteredBadges),
+                _ => const DailyDirectiveBoard(),
               },
             ),
           ],
@@ -207,7 +250,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       itemCount: achievements.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 9),
       itemBuilder: (context, index) {
         final item = achievements[index];
         final unlocked = item.isUnlocked;
@@ -218,10 +261,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
         final accent = unlocked ? pathColor : AppColors.textMuted;
 
         return Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
-            color: AppColors.surfaceRpg.withValues(alpha: unlocked ? 0.95 : 0.6),
-            borderRadius: BorderRadius.circular(14),
+            color: AppColors.surfaceRpg.withValues(alpha: unlocked ? 0.95 : 0.58),
+            borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: unlocked
                   ? pathColor.withValues(alpha: 0.55)
@@ -231,11 +274,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(11),
                   border: Border.all(
                     color: accent.withValues(alpha: unlocked ? 0.65 : 0.25),
                   ),
@@ -245,7 +288,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       ? AttributeIcons.resolve(item.iconKey)
                       : Icons.lock_outline_rounded,
                   color: accent,
-                  size: 22,
+                  size: 21,
                 ),
               ),
               const SizedBox(width: 12),
@@ -258,7 +301,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                         Expanded(
                           child: Text(
                             item.title,
-                            style: AppTypography.titleMedium.copyWith(
+                            style: AppTypography.titleSmall.copyWith(
                               color: unlocked
                                   ? AppColors.textPrimary
                                   : AppColors.textSecondary,
@@ -268,18 +311,18 @@ class _CollectionScreenState extends State<CollectionScreen> {
                         Text(
                           unlocked ? 'UNLOCKED' : 'LOCKED',
                           style: AppTypography.caption.copyWith(
-                            fontSize: 9.5,
-                            letterSpacing: 1.0,
+                            fontSize: 9.2,
+                            letterSpacing: 0.9,
                             fontWeight: FontWeight.w700,
                             color: unlocked ? pathColor : AppColors.textMuted,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(item.description, style: AppTypography.bodySmall),
                     if (item.rewardTitle.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       Text(
                         'Title: "${item.rewardTitle}"',
                         style: AppTypography.caption.copyWith(
@@ -322,13 +365,13 @@ class _CollectionScreenState extends State<CollectionScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       itemCount: allTitles.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 9),
       itemBuilder: (context, index) {
         final entry = allTitles[index];
         final isEquipped = entry.title == activeTitle;
 
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
             color: AppColors.surfaceRpg.withValues(
               alpha: entry.isUnlocked ? 0.94 : 0.55,
@@ -336,7 +379,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
             borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: isEquipped
-                  ? AppColors.cyan.withValues(alpha: 0.75)
+                  ? AppColors.cyan.withValues(alpha: 0.78)
                   : AppColors.borderSubtle,
             ),
           ),
@@ -362,17 +405,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
                   children: [
                     Text(
                       entry.title,
-                      style: AppTypography.titleMedium.copyWith(
+                      style: AppTypography.titleSmall.copyWith(
                         color: entry.isUnlocked
                             ? AppColors.textPrimary
                             : AppColors.textMuted,
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      entry.source,
-                      style: AppTypography.caption,
-                    ),
+                    Text(entry.source, style: AppTypography.caption),
                   ],
                 ),
               ),
@@ -407,45 +447,39 @@ class _CollectionScreenState extends State<CollectionScreen> {
     );
   }
 
-  Widget _buildCosmeticsCatalog(
-    BuildContext context,
-    List<CosmeticItem> cosmetics,
-  ) {
+  Widget _buildAurasList(BuildContext context, List<AuraStyle> auras) {
     final controller = AppScope.of(context);
-    final equippedNames = {
-      for (final slot in controller.equipmentSlots)
-        if (slot.hasEquippedItem) slot.type: slot.equippedItemName!,
-    };
+    final activeAuraId = controller.activeAura.id;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       children: [
         SystemFrame(
-          accentColor: AppColors.electricBlue,
-          glowIntensity: 0.16,
+          accentColor: controller.activeAuraColor,
+          glowIntensity: 0.14,
           showCornerAccents: false,
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           child: Text(
-            'Cosmetic relics dynamically transform your layered Character Avatar on the Character screen — never XP rates or gameplay balance.',
+            'Auras transform the radiant energy field and pedestal around your anatomical silhouette — purely cosmetic prestige.',
             style: AppTypography.bodySmall,
           ),
         ),
-        const SizedBox(height: 12),
-        for (final item in cosmetics) ...[
+        const SizedBox(height: 11),
+        for (final aura in auras) ...[
           Builder(
             builder: (_) {
-              final unlocked = item.isUnlocked;
-              final equipped = equippedNames[item.slotType] == item.name;
-              final accent = unlocked ? item.accentColor : AppColors.textMuted;
+              final unlocked = aura.isUnlocked;
+              final equipped = aura.id == activeAuraId;
+              final accent = unlocked ? aura.accentColor : AppColors.textMuted;
 
               return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 9),
+                padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceRpg.withValues(
-                    alpha: unlocked ? 0.94 : 0.58,
+                    alpha: unlocked ? 0.94 : 0.56,
                   ),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(13),
                   border: Border.all(
                     color: equipped
                         ? accent.withValues(alpha: 0.85)
@@ -457,20 +491,30 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 child: Row(
                   children: [
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 42,
+                      height: 42,
                       decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(11),
+                        shape: BoxShape.circle,
+                        gradient: unlocked
+                            ? RadialGradient(
+                                colors: [
+                                  aura.accentColor.withValues(alpha: 0.36),
+                                  aura.secondaryColor.withValues(alpha: 0.12),
+                                ],
+                              )
+                            : null,
+                        color: unlocked
+                            ? null
+                            : AppColors.textMuted.withValues(alpha: 0.14),
                         border: Border.all(
-                          color: accent.withValues(alpha: unlocked ? 0.6 : 0.25),
+                          color: accent.withValues(alpha: unlocked ? 0.7 : 0.25),
                         ),
                       ),
                       child: Icon(
                         unlocked
-                            ? AttributeIcons.resolve(item.iconKey)
+                            ? AttributeIcons.resolve(aura.iconKey)
                             : Icons.lock_outline_rounded,
-                        size: 21,
+                        size: 20,
                         color: accent,
                       ),
                     ),
@@ -479,34 +523,19 @@ class _CollectionScreenState extends State<CollectionScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  item.name,
-                                  style: AppTypography.titleSmall.copyWith(
-                                    color: unlocked
-                                        ? AppColors.textPrimary
-                                        : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                item.slotType.name.toUpperCase(),
-                                style: AppTypography.caption.copyWith(
-                                  fontSize: 9.5,
-                                  letterSpacing: 0.9,
-                                  color: accent,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+                          Text(
+                            aura.name,
+                            style: AppTypography.titleSmall.copyWith(
+                              color: unlocked
+                                  ? AppColors.textPrimary
+                                  : AppColors.textSecondary,
+                            ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(
                             unlocked
-                                ? item.description
-                                : 'Requirement: ${item.unlockRequirement}',
+                                ? aura.description
+                                : 'Unlock: ${aura.unlockRequirement}',
                             style: AppTypography.bodySmall,
                           ),
                         ],
@@ -515,10 +544,23 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     const SizedBox(width: 8),
                     if (unlocked)
                       equipped
-                          ? TextButton(
-                              onPressed: () =>
-                                  controller.unequipCosmeticSlot(item.slotType),
-                              child: const Text('EQUIPPED'),
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'ACTIVE',
+                                style: AppTypography.caption.copyWith(
+                                  color: accent,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 10,
+                                ),
+                              ),
                             )
                           : ElevatedButton(
                               style: ElevatedButton.styleFrom(
@@ -526,14 +568,12 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                   horizontal: 12,
                                   vertical: 8,
                                 ),
-                                backgroundColor:
-                                    accent.withValues(alpha: 0.22),
+                                backgroundColor: accent.withValues(alpha: 0.22),
                                 side: BorderSide(
                                   color: accent.withValues(alpha: 0.7),
                                 ),
                               ),
-                              onPressed: () =>
-                                  controller.equipCosmetic(item.id),
+                              onPressed: () => controller.equipAura(aura.id),
                               child: const Text('EQUIP'),
                             ),
                   ],
@@ -552,8 +592,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
       itemCount: badges.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
+        mainAxisSpacing: 11,
+        crossAxisSpacing: 11,
         childAspectRatio: 0.96,
       ),
       itemBuilder: (context, index) {
@@ -562,7 +602,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
         final accent = unlocked ? badge.color : AppColors.textMuted;
 
         return Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
             color: AppColors.surfaceRpg.withValues(
               alpha: unlocked ? 0.95 : 0.56,
@@ -587,8 +627,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 52,
-                height: 52,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: accent.withValues(alpha: 0.15),
@@ -601,11 +641,11 @@ class _CollectionScreenState extends State<CollectionScreen> {
                   unlocked
                       ? AttributeIcons.resolve(badge.iconKey)
                       : Icons.lock_outline_rounded,
-                  size: 26,
+                  size: 24,
                   color: accent,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 9),
               Text(
                 badge.name,
                 textAlign: TextAlign.center,
@@ -624,9 +664,10 @@ class _CollectionScreenState extends State<CollectionScreen> {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.caption.copyWith(
-                  fontSize: 10.5,
-                  color:
-                      unlocked ? AppColors.textSecondary : AppColors.textMuted,
+                  fontSize: 10.2,
+                  color: unlocked
+                      ? AppColors.textSecondary
+                      : AppColors.textMuted,
                 ),
               ),
             ],
@@ -637,8 +678,79 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 }
 
-class _PathFilterPill extends StatelessWidget {
-  const _PathFilterPill({
+class _HubTabButton extends StatelessWidget {
+  const _HubTabButton({
+    required this.label,
+    required this.selected,
+    required this.accentColor,
+    required this.onTap,
+    this.showDot = false,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+  final bool showDot;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected
+                ? accentColor.withValues(alpha: 0.2)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected
+                  ? accentColor.withValues(alpha: 0.72)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.caption.copyWith(
+                    color: selected
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 10.8,
+                  ),
+                ),
+              ),
+              if (showDot) ...[
+                const SizedBox(width: 3),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.warning,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
     required this.label,
     required this.color,
     required this.selected,
@@ -654,16 +766,14 @@ class _PathFilterPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: selected
-                ? color.withValues(alpha: 0.8)
-                : AppColors.borderSubtle,
+            color: selected ? color.withValues(alpha: 0.8) : AppColors.borderSubtle,
           ),
         ),
         child: Text(
@@ -671,51 +781,6 @@ class _PathFilterPill extends StatelessWidget {
           style: AppTypography.caption.copyWith(
             color: selected ? color : AppColors.textSecondary,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppColors.electricBlue.withValues(alpha: 0.25)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected
-                  ? AppColors.cyan.withValues(alpha: 0.65)
-                  : Colors.transparent,
-            ),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySmall.copyWith(
-              color: selected ? AppColors.textPrimary : AppColors.textSecondary,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 11.2,
-            ),
           ),
         ),
       ),

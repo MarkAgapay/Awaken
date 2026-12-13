@@ -10,14 +10,11 @@ import '../../data/models/achievement.dart';
 import '../../data/models/activity.dart';
 import '../../data/models/activity_completion.dart';
 import '../../data/models/app_snapshot.dart';
+import '../../data/models/aura_style.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
-import '../../data/models/cosmetic_item.dart';
 import '../../data/models/daily_directive.dart';
-import '../../data/models/equipment_slot.dart';
-import '../../data/models/grand_quest.dart';
 import '../../data/models/honor_badge.dart';
-import '../../data/models/realm_trial.dart';
 import '../../data/models/system_settings.dart';
 import '../../data/repositories/app_data_repository.dart';
 import '../../domain/services/local_notification_service.dart';
@@ -57,7 +54,8 @@ class XpBurstEvent {
 }
 
 /// Primary application state controller coordinating persistence, progression,
-/// activities, Grand Quests, World Trials, cosmetics, analytics, and backup.
+/// tasks/habits, Daily Directives, Focus Chamber, Auras, Achievements, Titles,
+/// Badges, analytics, and backup.
 class AppController extends ChangeNotifier {
   AppController({
     required this._repository,
@@ -93,14 +91,8 @@ class AppController extends ChangeNotifier {
   List<Activity> get activities => List.unmodifiable(_snapshot.activities);
   List<ActivityCompletion> get completions =>
       List.unmodifiable(_snapshot.completions);
-  List<GrandQuest> get grandQuests => List.unmodifiable(_snapshot.grandQuests);
   List<Achievement> get achievements => List.unmodifiable(_snapshot.achievements);
-  List<EquipmentSlot> get equipmentSlots =>
-      List.unmodifiable(_snapshot.equipmentSlots);
-  List<CosmeticItem> get cosmetics => List.unmodifiable(_snapshot.cosmetics);
-  List<String> get discoveredRegionIds =>
-      List.unmodifiable(_snapshot.discoveredRegionIds);
-  List<RealmTrial> get realmTrials => List.unmodifiable(_snapshot.realmTrials);
+  List<AuraStyle> get auras => List.unmodifiable(_snapshot.auras);
   List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
   int get totalFocusMinutes => _snapshot.totalFocusMinutes;
   int get dailyDirectivesCleared => _snapshot.dailyDirectivesCleared;
@@ -114,7 +106,7 @@ class AppController extends ChangeNotifier {
     return _snapshot.dailyDirective;
   }
 
-  /// Counts today's genuine activity/quest completions (excluding directive rewards)
+  /// Counts today's genuine activity completions (excluding directive rewards)
   /// so Daily Directives cannot self-trigger.
   int get _directiveEligibleCompletionsToday {
     final now = DateTime.now();
@@ -176,41 +168,34 @@ class AppController extends ChangeNotifier {
       .where((a) => a.status == ActivityStatus.completed)
       .toList();
 
-  List<GrandQuest> get activeGrandQuests => _snapshot.grandQuests
-      .where((q) => q.status == GrandQuestStatus.active)
-      .toList();
-
-  List<GrandQuest> get completedGrandQuests => _snapshot.grandQuests
-      .where((q) => q.status == GrandQuestStatus.completed)
-      .toList();
-
-  List<RealmTrial> get activeRealmTrials =>
-      _snapshot.realmTrials.where((t) => t.isActive || t.isReadyToClaim).toList();
-
-  List<RealmTrial> trialsForRegion(String regionId) {
-    return _snapshot.realmTrials.where((t) => t.regionId == regionId).toList();
+  List<Activity> activeActivitiesForAttribute(String attributeId) {
+    return _snapshot.activities
+        .where(
+          (a) => a.status == ActivityStatus.active && a.attributeId == attributeId,
+        )
+        .toList();
   }
 
-  int get completedMilestonesCount => _snapshot.grandQuests.fold<int>(
-        0,
-        (sum, q) => sum + q.completedMilestoneCount,
-      );
+  List<Activity> completedActivitiesForAttribute(String attributeId) {
+    return _snapshot.activities
+        .where(
+          (a) =>
+              a.status == ActivityStatus.completed &&
+              a.attributeId == attributeId,
+        )
+        .toList();
+  }
 
-  /// Resolves the accent color of the currently equipped Aura cosmetic.
-  Color get activeAuraColor {
-    final auraSlot = _snapshot.equipmentSlots.firstWhere(
-      (s) => s.type == EquipmentSlotType.aura,
-      orElse: () => EquipmentSlot.defaults().last,
+  /// Resolves the currently equipped Aura style.
+  AuraStyle get activeAura {
+    return _snapshot.auras.firstWhere(
+      (a) => a.id == _snapshot.character.activeAuraId,
+      orElse: () => _snapshot.auras.first,
     );
-    if (!auraSlot.hasEquippedItem) return AppColors.cyan;
-    for (final item in _snapshot.cosmetics) {
-      if (item.slotType == EquipmentSlotType.aura &&
-          item.name == auraSlot.equippedItemName) {
-        return item.accentColor;
-      }
-    }
-    return AppColors.cyan;
   }
+
+  /// Resolves the accent color of the currently equipped Aura.
+  Color get activeAuraColor => activeAura.accentColor;
 
   CharacterAttribute attributeById(String id) {
     return _snapshot.attributes.firstWhere(
@@ -260,7 +245,6 @@ class AppController extends ChangeNotifier {
     final now = DateTime.now();
     var cursor = DateTime(now.year, now.month, now.day);
 
-    // Walk back from today: skip today if not yet completed, and skip unscheduled rest days
     if (!dates.contains(cursor)) {
       cursor = cursor.subtract(const Duration(days: 1));
     }
@@ -275,7 +259,6 @@ class AppController extends ChangeNotifier {
       } else if (activity != null &&
           activity.isHabit &&
           !activity.isScheduledForDate(cursor)) {
-        // Rest day on custom weekday schedule — continue checking earlier scheduled days
         cursor = cursor.subtract(const Duration(days: 1));
       } else {
         break;
@@ -347,14 +330,12 @@ class AppController extends ChangeNotifier {
     final titles = <String>['The Awakened'];
     for (final ach in _snapshot.achievements) {
       if (ach.isUnlocked && ach.rewardTitle.isNotEmpty) {
-        titles.add(ach.rewardTitle);
+        if (!titles.contains(ach.rewardTitle)) {
+          titles.add(ach.rewardTitle);
+        }
       }
     }
     return titles;
-  }
-
-  bool isRegionDiscovered(String regionId) {
-    return _snapshot.discoveredRegionIds.contains(regionId);
   }
 
   Future<void> initialize() async {
@@ -445,7 +426,7 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Identity, Attributes, Cosmetics & Backup
+  // Identity, Attributes, Auras, Titles & Backup
   // ---------------------------------------------------------------------------
 
   Future<void> updateCharacterIdentity({
@@ -473,23 +454,6 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> updateAvatarStyle(String styleKey) async {
-    final now = DateTime.now();
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      character: _snapshot.character.copyWith(
-        avatarStyleKey: styleKey,
-        updatedAt: now,
-      ),
-    );
-    await _persist();
-    _pushNotice(
-      tag: 'EMBLEM UPDATED',
-      message: 'Character crest style updated.',
-      accentColor: activeAuraColor,
-    );
-  }
-
   Future<void> equipTitle(String title) async {
     if (!unlockedTitles.contains(title)) return;
     final now = DateTime.now();
@@ -505,6 +469,28 @@ class AppController extends ChangeNotifier {
       tag: 'TITLE EQUIPPED',
       message: 'Active designation updated.',
       detail: title,
+    );
+  }
+
+  Future<void> equipAura(String auraId) async {
+    final aura = _snapshot.auras.where((a) => a.id == auraId).firstOrNull;
+    if (aura == null || !aura.isUnlocked) return;
+
+    final now = DateTime.now();
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: _snapshot.character.copyWith(
+        activeAuraId: aura.id,
+        updatedAt: now,
+      ),
+    );
+    await _persist();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'AURA EQUIPPED',
+      message: 'Character aura synchronized.',
+      detail: aura.name,
+      accentColor: aura.accentColor,
     );
   }
 
@@ -553,49 +539,6 @@ class AppController extends ChangeNotifier {
       description: match.description,
       iconKey: match.iconKey,
       colorHex: match.colorHex,
-    );
-  }
-
-  Future<void> equipCosmetic(String cosmeticId) async {
-    final item = _snapshot.cosmetics.where((c) => c.id == cosmeticId).firstOrNull;
-    if (item == null || !item.isUnlocked) return;
-
-    final now = DateTime.now();
-    final updatedSlots = _snapshot.equipmentSlots.map((slot) {
-      if (slot.type != item.slotType) return slot;
-      return slot.copyWith(equippedItemName: item.name);
-    }).toList();
-
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      equipmentSlots: updatedSlots,
-    );
-    await _persist();
-    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
-    _pushNotice(
-      tag: 'COSMETIC EQUIPPED',
-      message: 'Appearance updated.',
-      detail: '${item.name} (${item.slotType.name.toUpperCase()})',
-      accentColor: item.accentColor,
-    );
-  }
-
-  Future<void> unequipCosmeticSlot(EquipmentSlotType slotType) async {
-    final now = DateTime.now();
-    final updatedSlots = _snapshot.equipmentSlots.map((slot) {
-      if (slot.type != slotType) return slot;
-      return slot.copyWith(clearEquipped: true);
-    }).toList();
-
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      equipmentSlots: updatedSlots,
-    );
-    await _persist();
-    _pushNotice(
-      tag: 'SYSTEM',
-      message: 'Cosmetic slot cleared.',
-      detail: slotType.name.toUpperCase(),
     );
   }
 
@@ -916,21 +859,12 @@ class AppController extends ChangeNotifier {
 
     final updatedCompletions = [completionRecord, ..._snapshot.completions];
 
-    // Advance active World Realm Trials
-    final trialUpdate = _progressionService.advanceActiveTrials(
-      currentTrials: _snapshot.realmTrials,
-      attributeId: targetAttribute.id,
-      xpAwarded: awardResult.xpAwarded,
-      timestamp: now,
-    );
-
     var nextSnapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: awardResult.updatedCharacter,
       attributes: updatedAttributes,
       activities: updatedActivities,
       completions: updatedCompletions,
-      realmTrials: trialUpdate.trials,
     );
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
@@ -944,8 +878,7 @@ class AppController extends ChangeNotifier {
     await _dispatchProgressionFeedback(
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
-      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      newlyCompletedTrials: trialUpdate.newlyCompleted,
+      newlyUnlockedAuras: milestoneCheck.newAuras,
       fallbackNoticeTag: partialProgressDetail != null
           ? 'PROGRESS LOGGED'
           : 'OBJECTIVE COMPLETED',
@@ -955,357 +888,6 @@ class AppController extends ChangeNotifier {
       fallbackNoticeDetail: partialProgressDetail ??
           '+${awardResult.xpAwarded} XP · ${targetAttribute.name} & Character',
       accentColor: targetAttribute.color,
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Grand Quests
-  // ---------------------------------------------------------------------------
-
-  Future<void> createGrandQuest({
-    required String title,
-    required String description,
-    required String attributeId,
-    required int bonusXp,
-    required List<({String title, int xpReward})> milestones,
-  }) async {
-    final now = DateTime.now();
-    final safeBonus = bonusXp.clamp(0, ProgressionConfig.maxActivityXp);
-    final builtMilestones = milestones
-        .where((m) => m.title.trim().isNotEmpty)
-        .map(
-          (m) => QuestMilestone(
-            id: _generateId('ms'),
-            title: m.title.trim(),
-            xpReward: m.xpReward.clamp(
-              ProgressionConfig.minActivityXp,
-              ProgressionConfig.maxActivityXp,
-            ),
-            isCompleted: false,
-          ),
-        )
-        .toList();
-
-    if (builtMilestones.isEmpty) return;
-
-    final quest = GrandQuest(
-      id: _generateId('quest'),
-      title: title.trim(),
-      description: description.trim(),
-      attributeId: attributeId,
-      bonusXp: safeBonus,
-      milestones: builtMilestones,
-      status: GrandQuestStatus.active,
-      createdAt: now,
-      updatedAt: now,
-    );
-
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      grandQuests: [quest, ..._snapshot.grandQuests],
-    );
-
-    await _persist();
-    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
-
-    final attr = attributeById(attributeId);
-    _pushNotice(
-      tag: 'GRAND QUEST ACCEPTED',
-      message: 'New Grand Quest registered.',
-      detail: '${quest.title} · ${builtMilestones.length} milestones',
-      accentColor: attr.color,
-    );
-  }
-
-  Future<void> updateGrandQuest({
-    required String questId,
-    required String title,
-    required String description,
-    required String attributeId,
-    required int bonusXp,
-    required List<QuestMilestone> milestones,
-  }) async {
-    final now = DateTime.now();
-    final safeBonus = bonusXp.clamp(0, ProgressionConfig.maxActivityXp);
-
-    final updatedQuests = _snapshot.grandQuests.map((q) {
-      if (q.id != questId) return q;
-      final allDone =
-          milestones.isNotEmpty && milestones.every((m) => m.isCompleted);
-      return q.copyWith(
-        title: title.trim(),
-        description: description.trim(),
-        attributeId: attributeId,
-        bonusXp: safeBonus,
-        milestones: milestones,
-        status: allDone ? GrandQuestStatus.completed : q.status,
-        completedAt: allDone ? (q.completedAt ?? now) : q.completedAt,
-        updatedAt: now,
-      );
-    }).toList();
-
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      grandQuests: updatedQuests,
-    );
-
-    await _persist();
-    _pushNotice(
-      tag: 'SYSTEM',
-      message: 'Grand Quest updated.',
-      detail: title.trim(),
-    );
-  }
-
-  Future<void> deleteGrandQuest(String questId) async {
-    final now = DateTime.now();
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      grandQuests:
-          _snapshot.grandQuests.where((q) => q.id != questId).toList(),
-    );
-    await _persist();
-    _pushNotice(
-      tag: 'SYSTEM',
-      message: 'Grand Quest removed.',
-      detail: 'All previously acquired milestone XP has been retained.',
-    );
-  }
-
-  Future<void> completeQuestMilestone({
-    required String questId,
-    required String milestoneId,
-  }) async {
-    final questIndex =
-        _snapshot.grandQuests.indexWhere((q) => q.id == questId);
-    if (questIndex == -1) return;
-
-    final quest = _snapshot.grandQuests[questIndex];
-    if (quest.isCompleted) return;
-
-    final msIndex = quest.milestones.indexWhere((m) => m.id == milestoneId);
-    if (msIndex == -1) return;
-    final milestone = quest.milestones[msIndex];
-    if (milestone.isCompleted) return;
-
-    final now = DateTime.now();
-    final updatedMilestones = List<QuestMilestone>.from(quest.milestones);
-    updatedMilestones[msIndex] = milestone.copyWith(
-      isCompleted: true,
-      completedAt: now,
-    );
-
-    final questNowComplete = updatedMilestones.every((m) => m.isCompleted);
-    final totalXpAward =
-        milestone.xpReward + (questNowComplete ? quest.bonusXp : 0);
-
-    final targetAttribute = attributeById(quest.attributeId);
-    final awardResult = _progressionService.awardExperience(
-      character: _snapshot.character,
-      attribute: targetAttribute,
-      xpAmount: totalXpAward,
-      timestamp: now,
-    );
-
-    final updatedQuest = quest.copyWith(
-      milestones: updatedMilestones,
-      status: questNowComplete
-          ? GrandQuestStatus.completed
-          : GrandQuestStatus.active,
-      completedAt: questNowComplete ? now : null,
-      updatedAt: now,
-    );
-
-    final updatedQuests = List<GrandQuest>.from(_snapshot.grandQuests);
-    updatedQuests[questIndex] = updatedQuest;
-
-    final updatedAttributes = _snapshot.attributes.map((attr) {
-      return attr.id == targetAttribute.id
-          ? awardResult.updatedAttribute
-          : attr;
-    }).toList();
-
-    final completionLog = ActivityCompletion(
-      id: _generateId('cmp'),
-      activityId: quest.id,
-      activityTitleSnapshot: questNowComplete
-          ? 'Grand Quest Completed: ${quest.title}'
-          : 'Milestone: ${milestone.title}',
-      activityType: ActivityType.task,
-      attributeId: targetAttribute.id,
-      attributeNameSnapshot: targetAttribute.name,
-      xpAwarded: totalXpAward,
-      completedAt: now,
-    );
-
-    final trialUpdate = _progressionService.advanceActiveTrials(
-      currentTrials: _snapshot.realmTrials,
-      attributeId: targetAttribute.id,
-      xpAwarded: totalXpAward,
-      timestamp: now,
-    );
-
-    var nextSnapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      character: awardResult.updatedCharacter,
-      attributes: updatedAttributes,
-      grandQuests: updatedQuests,
-      completions: [completionLog, ..._snapshot.completions],
-      realmTrials: trialUpdate.trials,
-    );
-
-    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
-    nextSnapshot = milestoneCheck.snapshot;
-    _snapshot = nextSnapshot;
-
-    await _persist();
-    await _dispatchProgressionFeedback(
-      awardResult: awardResult,
-      newlyUnlockedAchievements: milestoneCheck.newAchievements,
-      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      newlyCompletedTrials: trialUpdate.newlyCompleted,
-      fallbackNoticeTag:
-          questNowComplete ? 'GRAND QUEST CLEARED' : 'MILESTONE COMPLETED',
-      fallbackNoticeMessage: questNowComplete
-          ? 'Grand Quest completed.'
-          : 'Quest milestone achieved.',
-      fallbackNoticeDetail: questNowComplete
-          ? '+$totalXpAward XP (incl. +${quest.bonusXp} bonus) · ${targetAttribute.name}'
-          : '+${milestone.xpReward} XP · ${milestone.title}',
-      accentColor: questNowComplete ? AppColors.warning : targetAttribute.color,
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // World Realm Discovery & Realm Trials
-  // ---------------------------------------------------------------------------
-
-  Future<void> discoverWorldRegion({
-    required String regionId,
-    required String regionName,
-    required int requiredLevel,
-  }) async {
-    if (isRegionDiscovered(regionId)) return;
-    if (_snapshot.character.level < requiredLevel) return;
-
-    final now = DateTime.now();
-    var nextSnapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      discoveredRegionIds: [..._snapshot.discoveredRegionIds, regionId],
-    );
-
-    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
-    nextSnapshot = milestoneCheck.snapshot;
-    _snapshot = nextSnapshot;
-
-    await _persist();
-    await _feedbackService.onObjectiveCompleted(_snapshot.settings);
-
-    if (milestoneCheck.newAchievements.isNotEmpty) {
-      final first = milestoneCheck.newAchievements.first;
-      _pushNotice(
-        tag: 'TERRITORY & ACHIEVEMENT',
-        message: 'New territory charted: $regionName.',
-        detail: 'Achievement unlocked: ${first.title}',
-        accentColor: AppColors.warning,
-      );
-    } else {
-      _pushNotice(
-        tag: 'TERRITORY CHARTED',
-        message: 'New World Realm unlocked.',
-        detail: regionName,
-        accentColor: AppColors.cyan,
-      );
-    }
-  }
-
-  Future<void> acceptRealmTrial(String trialId) async {
-    final index = _snapshot.realmTrials.indexWhere((t) => t.id == trialId);
-    if (index == -1) return;
-    final trial = _snapshot.realmTrials[index];
-    if (!trial.isAvailable || !isRegionDiscovered(trial.regionId)) return;
-
-    final now = DateTime.now();
-    final updatedTrials = List<RealmTrial>.from(_snapshot.realmTrials);
-    updatedTrials[index] = trial.copyWith(
-      status: RealmTrialStatus.active,
-      acceptedAt: now,
-    );
-
-    _snapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      realmTrials: updatedTrials,
-    );
-
-    await _persist();
-    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
-    _pushNotice(
-      tag: 'REALM TRIAL ACCEPTED',
-      message: 'Contract active: ${trial.title}.',
-      detail: 'Complete real-life objectives to advance this trial.',
-      accentColor: AppColors.cyan,
-    );
-  }
-
-  Future<void> claimRealmTrialReward(String trialId) async {
-    final index = _snapshot.realmTrials.indexWhere((t) => t.id == trialId);
-    if (index == -1) return;
-    final trial = _snapshot.realmTrials[index];
-    if (!trial.isReadyToClaim) return;
-
-    final now = DateTime.now();
-    final targetAttribute = attributeByKey(trial.rewardAttributeKey);
-
-    final awardResult = _progressionService.awardExperience(
-      character: _snapshot.character,
-      attribute: targetAttribute,
-      xpAmount: trial.rewardXp,
-      timestamp: now,
-    );
-
-    final updatedTrials = List<RealmTrial>.from(_snapshot.realmTrials);
-    updatedTrials[index] = trial.copyWith(status: RealmTrialStatus.claimed);
-
-    final updatedAttributes = _snapshot.attributes.map((attr) {
-      return attr.id == targetAttribute.id
-          ? awardResult.updatedAttribute
-          : attr;
-    }).toList();
-
-    final completionLog = ActivityCompletion(
-      id: _generateId('cmp'),
-      activityId: trial.id,
-      activityTitleSnapshot: 'Realm Trial Cleared: ${trial.title}',
-      activityType: ActivityType.task,
-      attributeId: targetAttribute.id,
-      attributeNameSnapshot: targetAttribute.name,
-      xpAwarded: trial.rewardXp,
-      completedAt: now,
-    );
-
-    var nextSnapshot = _snapshot.copyWith(
-      lastModifiedAt: now,
-      character: awardResult.updatedCharacter,
-      attributes: updatedAttributes,
-      realmTrials: updatedTrials,
-      completions: [completionLog, ..._snapshot.completions],
-    );
-
-    final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
-    nextSnapshot = milestoneCheck.snapshot;
-    _snapshot = nextSnapshot;
-
-    await _persist();
-    await _dispatchProgressionFeedback(
-      awardResult: awardResult,
-      newlyUnlockedAchievements: milestoneCheck.newAchievements,
-      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      newlyCompletedTrials: const [],
-      fallbackNoticeTag: 'TRIAL REWARD CLAIMED',
-      fallbackNoticeMessage: 'Realm Trial conquered.',
-      fallbackNoticeDetail:
-          '+${trial.rewardXp} XP · ${targetAttribute.name} & Character',
-      accentColor: AppColors.warning,
     );
   }
 
@@ -1366,8 +948,7 @@ class AppController extends ChangeNotifier {
     await _dispatchProgressionFeedback(
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
-      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      newlyCompletedTrials: const [],
+      newlyUnlockedAuras: milestoneCheck.newAuras,
       fallbackNoticeTag: 'DIRECTIVE CLAIMED',
       fallbackNoticeMessage: 'Daily directive reward acquired.',
       fallbackNoticeDetail:
@@ -1425,8 +1006,7 @@ class AppController extends ChangeNotifier {
     await _dispatchProgressionFeedback(
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
-      newlyUnlockedCosmetics: milestoneCheck.newCosmetics,
-      newlyCompletedTrials: const [],
+      newlyUnlockedAuras: milestoneCheck.newAuras,
       fallbackNoticeTag: 'DAILY DIRECTIVE CLEARED',
       fallbackNoticeMessage: 'All daily directives completed.',
       fallbackNoticeDetail:
@@ -1518,21 +1098,14 @@ class AppController extends ChangeNotifier {
   ({
     AppSnapshot snapshot,
     List<Achievement> newAchievements,
-    List<CosmeticItem> newCosmetics,
+    List<AuraStyle> newAuras,
     List<HonorBadge> newBadges,
     bool changed,
   }) _reconcileMilestones(AppSnapshot input, DateTime now) {
-    final completedMs = input.grandQuests.fold<int>(
-      0,
-      (sum, q) => sum + q.completedMilestoneCount,
-    );
-    final completedQuests = input.grandQuests
-        .where((q) => q.status == GrandQuestStatus.completed)
-        .length;
     final rewardedCompletions =
         input.completions.where((c) => c.xpAwarded > 0).length;
 
-    // Calculate best streak on the candidate snapshot
+    // Calculate best scheduled streak on the candidate snapshot
     var bestStreak = 0;
     for (final act in input.activities) {
       if (!act.isHabit) continue;
@@ -1544,12 +1117,19 @@ class AppController extends ChangeNotifier {
       var cursor = DateTime(now.year, now.month, now.day);
       if (!dates.contains(cursor)) {
         cursor = cursor.subtract(const Duration(days: 1));
-        if (!dates.contains(cursor)) continue;
       }
       var streak = 0;
-      while (dates.contains(cursor)) {
-        streak += 1;
-        cursor = cursor.subtract(const Duration(days: 1));
+      var guard = 0;
+      while (guard < 366) {
+        guard += 1;
+        if (dates.contains(cursor)) {
+          streak += 1;
+          cursor = cursor.subtract(const Duration(days: 1));
+        } else if (!act.isScheduledForDate(cursor)) {
+          cursor = cursor.subtract(const Duration(days: 1));
+        } else {
+          break;
+        }
       }
       if (streak > bestStreak) bestStreak = streak;
     }
@@ -1559,46 +1139,43 @@ class AppController extends ChangeNotifier {
       character: input.character,
       attributes: input.attributes,
       totalCompletions: rewardedCompletions,
-      completedMilestonesCount: completedMs,
-      completedQuestsCount: completedQuests,
-      discoveredRegionsCount: input.discoveredRegionIds.length,
+      bestHabitStreak: bestStreak,
       dailyDirectivesCleared: input.dailyDirectivesCleared,
       totalFocusMinutes: input.totalFocusMinutes,
       timestamp: now,
     );
 
-    final cosEval = _progressionService.evaluateCosmetics(
-      currentCosmetics: input.cosmetics,
+    final auraEval = _progressionService.evaluateAuras(
+      currentAuras: input.auras,
       character: input.character,
       attributes: input.attributes,
       totalCompletions: rewardedCompletions,
-      completedQuestsCount: completedQuests,
-      discoveredRegionsCount: input.discoveredRegionIds.length,
       dailyDirectivesCleared: input.dailyDirectivesCleared,
       timestamp: now,
     );
 
     final badgeEval = _progressionService.evaluateHonorBadges(
       currentBadges: input.honorBadges,
-      trials: input.realmTrials,
+      character: input.character,
       attributes: input.attributes,
-      completedQuestsCount: completedQuests,
+      totalCompletions: rewardedCompletions,
       bestHabitStreak: bestStreak,
+      totalFocusMinutes: input.totalFocusMinutes,
       timestamp: now,
     );
 
     final changed = achEval.newlyUnlocked.isNotEmpty ||
-        cosEval.newlyUnlocked.isNotEmpty ||
+        auraEval.newlyUnlocked.isNotEmpty ||
         badgeEval.newlyUnlocked.isNotEmpty;
 
     return (
       snapshot: input.copyWith(
         achievements: achEval.achievements,
-        cosmetics: cosEval.cosmetics,
+        auras: auraEval.auras,
         honorBadges: badgeEval.badges,
       ),
       newAchievements: achEval.newlyUnlocked,
-      newCosmetics: cosEval.newlyUnlocked,
+      newAuras: auraEval.newlyUnlocked,
       newBadges: badgeEval.newlyUnlocked,
       changed: changed,
     );
@@ -1607,8 +1184,7 @@ class AppController extends ChangeNotifier {
   Future<void> _dispatchProgressionFeedback({
     required ProgressionAwardResult awardResult,
     required List<Achievement> newlyUnlockedAchievements,
-    required List<CosmeticItem> newlyUnlockedCosmetics,
-    required List<RealmTrial> newlyCompletedTrials,
+    required List<AuraStyle> newlyUnlockedAuras,
     required String fallbackNoticeTag,
     required String fallbackNoticeMessage,
     required String fallbackNoticeDetail,
@@ -1633,15 +1209,7 @@ class AppController extends ChangeNotifier {
       await _feedbackService.onObjectiveCompleted(_snapshot.settings);
     }
 
-    if (newlyCompletedTrials.isNotEmpty) {
-      final firstTrial = newlyCompletedTrials.first;
-      _pushNotice(
-        tag: 'REALM TRIAL READY',
-        message: 'Trial objective fulfilled: ${firstTrial.title}.',
-        detail: 'Claim +${firstTrial.rewardXp} Bonus XP in World.',
-        accentColor: AppColors.warning,
-      );
-    } else if (newlyUnlockedAchievements.isNotEmpty) {
+    if (newlyUnlockedAchievements.isNotEmpty) {
       final firstUnlock = newlyUnlockedAchievements.first;
       _pushNotice(
         tag: 'ACHIEVEMENT UNLOCKED',
@@ -1649,13 +1217,13 @@ class AppController extends ChangeNotifier {
         detail: '${firstUnlock.title} · Title "${firstUnlock.rewardTitle}"',
         accentColor: AppColors.warning,
       );
-    } else if (newlyUnlockedCosmetics.isNotEmpty) {
-      final firstCos = newlyUnlockedCosmetics.first;
+    } else if (newlyUnlockedAuras.isNotEmpty) {
+      final firstAura = newlyUnlockedAuras.first;
       _pushNotice(
-        tag: 'COSMETIC UNLOCKED',
-        message: 'New cosmetic relic acquired.',
-        detail: '${firstCos.name} · Available in Collection',
-        accentColor: firstCos.accentColor,
+        tag: 'AURA UNLOCKED',
+        message: 'New character aura acquired.',
+        detail: '${firstAura.name} · Equip in Achievements & Titles',
+        accentColor: firstAura.accentColor,
       );
     } else {
       _pushNotice(

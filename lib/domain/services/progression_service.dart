@@ -3,11 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/constants/progression_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/models/achievement.dart';
+import '../../data/models/aura_style.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
-import '../../data/models/cosmetic_item.dart';
 import '../../data/models/honor_badge.dart';
-import '../../data/models/realm_trial.dart';
 
 enum LevelUpTargetType {
   attribute,
@@ -77,7 +76,7 @@ class _LevelCalculation {
 /// Centralized progression engine.
 ///
 /// Handles all XP thresholds, overflow/carryover, multi-level jumps,
-/// independent character/attribute progression, achievements, and cosmetic unlocks.
+/// independent character/attribute progression, achievements, auras, and badges.
 /// Earned XP and levels can never decrease.
 class ProgressionService {
   const ProgressionService();
@@ -201,16 +200,14 @@ class ProgressionService {
     );
   }
 
-  /// Evaluates real progression state against cosmetic achievements.
+  /// Evaluates real progression state against cosmetic achievements & titles.
   ({List<Achievement> achievements, List<Achievement> newlyUnlocked})
       evaluateAchievements({
     required List<Achievement> currentAchievements,
     required CharacterProfile character,
     required List<CharacterAttribute> attributes,
     required int totalCompletions,
-    required int completedMilestonesCount,
-    required int completedQuestsCount,
-    required int discoveredRegionsCount,
+    required int bestHabitStreak,
     required int dailyDirectivesCleared,
     required int totalFocusMinutes,
     DateTime? timestamp,
@@ -223,6 +220,12 @@ class ProgressionService {
       1,
       (maxLv, attr) => attr.level > maxLv ? attr.level : maxLv,
     );
+    final minAttributeLevel = attributes.isEmpty
+        ? 1
+        : attributes.fold<int>(
+            attributes.first.level,
+            (minLv, attr) => attr.level < minLv ? attr.level : minLv,
+          );
     final levelByKey = {for (final a in attributes) a.key: a.level};
     int attrLv(String key) => levelByKey[key] ?? 1;
 
@@ -239,6 +242,8 @@ class ProgressionService {
         'ach_25_completions' => totalCompletions >= 25,
         'ach_100_completions' => totalCompletions >= 100,
         'ach_250_completions' => totalCompletions >= 250,
+        'ach_500_completions' => totalCompletions >= 500,
+        'ach_1000_completions' => totalCompletions >= 1000,
         // Multi-tier character level milestones
         'ach_attribute_lv2' => maxAttributeLevel >= 2,
         'ach_char_lv2' => character.level >= 2,
@@ -247,34 +252,51 @@ class ProgressionService {
         'ach_char_lv22' => character.level >= 22,
         'ach_char_lv35' => character.level >= 35,
         'ach_char_lv50' => character.level >= 50,
-        // Quests, World, Directives & Focus multi-tier
-        'ach_first_milestone' => completedMilestonesCount >= 1,
-        'ach_first_quest' => completedQuestsCount >= 1,
-        'ach_three_quests' => completedQuestsCount >= 3,
-        'ach_ten_quests' => completedQuestsCount >= 10,
-        'ach_realm_explorer' => discoveredRegionsCount >= 2,
+        // Habit Streaks, Balanced Builds, Directives & Focus Chamber
+        'ach_streak_7' => bestHabitStreak >= 7,
+        'ach_streak_30' => bestHabitStreak >= 30,
+        'ach_streak_100' => bestHabitStreak >= 100,
+        'ach_balance_lv5' => attributes.length >= 5 && minAttributeLevel >= 5,
+        'ach_balance_lv15' => attributes.length >= 5 && minAttributeLevel >= 15,
+        'ach_balance_lv30' => attributes.length >= 5 && minAttributeLevel >= 30,
         'ach_daily_clear' => dailyDirectivesCleared >= 1,
         'ach_daily_7' => dailyDirectivesCleared >= 7,
         'ach_daily_30' => dailyDirectivesCleared >= 30,
         'ach_focus_initiate' => totalFocusMinutes >= 1,
         'ach_focus_120' => totalFocusMinutes >= 120,
         'ach_focus_600' => totalFocusMinutes >= 600,
-        // Attribute-specific build trees
+        'ach_focus_1800' => totalFocusMinutes >= 1800,
+        // Attribute-specific high-difficulty trees (Lv. 3, 7, 15, 25, 40, 50)
         'ach_str_lv3' => attrLv('strength') >= 3,
         'ach_str_lv7' => attrLv('strength') >= 7,
         'ach_str_lv15' => attrLv('strength') >= 15,
+        'ach_str_lv25' => attrLv('strength') >= 25,
+        'ach_str_lv40' => attrLv('strength') >= 40,
+        'ach_str_lv50' => attrLv('strength') >= 50,
         'ach_int_lv3' => attrLv('intelligence') >= 3,
         'ach_int_lv7' => attrLv('intelligence') >= 7,
         'ach_int_lv15' => attrLv('intelligence') >= 15,
+        'ach_int_lv25' => attrLv('intelligence') >= 25,
+        'ach_int_lv40' => attrLv('intelligence') >= 40,
+        'ach_int_lv50' => attrLv('intelligence') >= 50,
         'ach_disc_lv3' => attrLv('discipline') >= 3,
         'ach_disc_lv7' => attrLv('discipline') >= 7,
         'ach_disc_lv15' => attrLv('discipline') >= 15,
+        'ach_disc_lv25' => attrLv('discipline') >= 25,
+        'ach_disc_lv40' => attrLv('discipline') >= 40,
+        'ach_disc_lv50' => attrLv('discipline') >= 50,
         'ach_soul_lv3' => attrLv('soul') >= 3,
         'ach_soul_lv7' => attrLv('soul') >= 7,
         'ach_soul_lv15' => attrLv('soul') >= 15,
+        'ach_soul_lv25' => attrLv('soul') >= 25,
+        'ach_soul_lv40' => attrLv('soul') >= 40,
+        'ach_soul_lv50' => attrLv('soul') >= 50,
         'ach_ach_lv3' => attrLv('achievement') >= 3,
         'ach_ach_lv7' => attrLv('achievement') >= 7,
         'ach_ach_lv15' => attrLv('achievement') >= 15,
+        'ach_ach_lv25' => attrLv('achievement') >= 25,
+        'ach_ach_lv40' => attrLv('achievement') >= 40,
+        'ach_ach_lv50' => attrLv('achievement') >= 50,
         _ => false,
       };
 
@@ -290,21 +312,18 @@ class ProgressionService {
     return (achievements: updated, newlyUnlocked: newlyUnlocked);
   }
 
-  /// Evaluates real progression state against purely cosmetic equipment & auras.
-  ({List<CosmeticItem> cosmetics, List<CosmeticItem> newlyUnlocked})
-      evaluateCosmetics({
-    required List<CosmeticItem> currentCosmetics,
+  /// Evaluates real progression state against purely cosmetic Aura styles.
+  ({List<AuraStyle> auras, List<AuraStyle> newlyUnlocked}) evaluateAuras({
+    required List<AuraStyle> currentAuras,
     required CharacterProfile character,
     required List<CharacterAttribute> attributes,
     required int totalCompletions,
-    required int completedQuestsCount,
-    required int discoveredRegionsCount,
     required int dailyDirectivesCleared,
     DateTime? timestamp,
   }) {
     final now = timestamp ?? DateTime.now();
-    final newlyUnlocked = <CosmeticItem>[];
-    final updated = <CosmeticItem>[];
+    final newlyUnlocked = <AuraStyle>[];
+    final updated = <AuraStyle>[];
 
     final maxAttributeLevel = attributes.fold<int>(
       1,
@@ -313,119 +332,76 @@ class ProgressionService {
     final levelByKey = {for (final a in attributes) a.key: a.level};
     int attrLv(String key) => levelByKey[key] ?? 1;
 
-    for (final item in currentCosmetics) {
-      if (item.isUnlocked) {
-        updated.add(item);
+    for (final aura in currentAuras) {
+      if (aura.isUnlocked) {
+        updated.add(aura);
         continue;
       }
 
-      final shouldUnlock = switch (item.id) {
-        'cos_weapon_initiate_blade' => totalCompletions >= 1,
-        'cos_aura_crimson' => maxAttributeLevel >= 2,
-        'cos_armor_obsidian_coat' => character.level >= 2,
-        'cos_cloak_rift_mantle' => totalCompletions >= 5,
-        'cos_aura_violet' => character.level >= 5,
-        'cos_weapon_sovereign_lance' => completedQuestsCount >= 1,
-        'cos_cloak_horizon_shroud' => discoveredRegionsCount >= 2,
-        'cos_aura_sovereign_gold' => dailyDirectivesCleared >= 1,
-        'cos_armor_sovereign_regalia' => character.level >= 22,
-        // Attribute-specific build cosmetics
-        'cos_weapon_titan_greatsword' => attrLv('strength') >= 5,
-        'cos_aura_berserker_flare' => attrLv('strength') >= 10,
-        'cos_weapon_chronicle_grimoire' => attrLv('intelligence') >= 5,
-        'cos_armor_sage_trenchcoat' => attrLv('intelligence') >= 10,
-        'cos_armor_warden_platecoat' => attrLv('discipline') >= 5,
-        'cos_cloak_monolith_cloak' => attrLv('discipline') >= 10,
-        'cos_cloak_eclipse_shroud' => attrLv('soul') >= 5,
-        'cos_aura_lunar_serenity' => attrLv('soul') >= 10,
-        'cos_weapon_sovereign_halberd' => attrLv('achievement') >= 5,
-        'cos_cloak_apex_banner' => attrLv('achievement') >= 10,
+      final shouldUnlock = switch (aura.id) {
+        AuraStyle.defaultAuraId => true,
+        'aura_cobalt_edge' => totalCompletions >= 1,
+        'aura_ember_pulse' => maxAttributeLevel >= 2,
+        'aura_obsidian_nocturne' => character.level >= 2,
+        'aura_riftwalker_drift' => totalCompletions >= 5,
+        'aura_astral_resonance' => character.level >= 5,
+        'aura_horizon_emerald' => totalCompletions >= 25,
+        'aura_sovereign_gold' => dailyDirectivesCleared >= 1,
+        'aura_vanguard_radiance' => character.level >= 12,
+        'aura_sovereign_regalia' => character.level >= 22,
+        'aura_monarch_zenith' => character.level >= 50,
+        // Attribute-specific build auras (Lv. 5, 10, 25)
+        'aura_str_obsidian_kinetic' => attrLv('strength') >= 5,
+        'aura_str_titan_flare' => attrLv('strength') >= 10,
+        'aura_str_colossus_nova' => attrLv('strength') >= 25,
+        'aura_int_chronicle_sigils' => attrLv('intelligence') >= 5,
+        'aura_int_aether_circuit' => attrLv('intelligence') >= 10,
+        'aura_int_omniscient_lattice' => attrLv('intelligence') >= 25,
+        'aura_disc_warden_bastion' => attrLv('discipline') >= 5,
+        'aura_disc_monolith_pulse' => attrLv('discipline') >= 10,
+        'aura_disc_absolute_law' => attrLv('discipline') >= 25,
+        'aura_soul_eclipse_veil' => attrLv('soul') >= 5,
+        'aura_soul_lunar_serenity' => attrLv('soul') >= 10,
+        'aura_soul_celestial_lotus' => attrLv('soul') >= 25,
+        'aura_ach_gilded_spire' => attrLv('achievement') >= 5,
+        'aura_ach_apex_sovereign' => attrLv('achievement') >= 10,
+        'aura_ach_mythic_zenith' => attrLv('achievement') >= 25,
         _ => false,
       };
 
       if (shouldUnlock) {
-        final unlocked = item.copyWith(unlockedAt: now);
+        final unlocked = aura.copyWith(unlockedAt: now);
         updated.add(unlocked);
         newlyUnlocked.add(unlocked);
       } else {
-        updated.add(item);
+        updated.add(aura);
       }
     }
 
-    return (cosmetics: updated, newlyUnlocked: newlyUnlocked);
+    return (auras: updated, newlyUnlocked: newlyUnlocked);
   }
 
-  /// Advances active Realm Trials from a genuine real-life XP-earning action.
-  ({List<RealmTrial> trials, List<RealmTrial> newlyCompleted})
-      advanceActiveTrials({
-    required List<RealmTrial> currentTrials,
-    required String attributeId,
-    required int xpAwarded,
-    DateTime? timestamp,
-  }) {
-    if (xpAwarded <= 0) {
-      return (trials: currentTrials, newlyCompleted: const []);
-    }
-    final now = timestamp ?? DateTime.now();
-    final newlyCompleted = <RealmTrial>[];
-    final updated = <RealmTrial>[];
-
-    for (final trial in currentTrials) {
-      if (!trial.isActive) {
-        updated.add(trial);
-        continue;
-      }
-
-      var nextProgress = trial.currentProgress;
-      var trackedAttrs = trial.trackedAttributeIds;
-
-      switch (trial.objectiveType) {
-        case RealmTrialObjectiveType.completionsCount:
-          nextProgress += 1;
-        case RealmTrialObjectiveType.xpEarned:
-          nextProgress += xpAwarded;
-        case RealmTrialObjectiveType.distinctAttributes:
-          if (!trackedAttrs.contains(attributeId)) {
-            trackedAttrs = [...trackedAttrs, attributeId];
-          }
-          nextProgress = trackedAttrs.length;
-      }
-
-      final clamped = nextProgress.clamp(0, trial.targetValue);
-      final done = clamped >= trial.targetValue;
-      final nextTrial = trial.copyWith(
-        currentProgress: clamped,
-        trackedAttributeIds: trackedAttrs,
-        status: done ? RealmTrialStatus.completed : RealmTrialStatus.active,
-        completedAt: done ? now : null,
-      );
-      if (done) {
-        newlyCompleted.add(nextTrial);
-      }
-      updated.add(nextTrial);
-    }
-
-    return (trials: updated, newlyCompleted: newlyCompleted);
-  }
-
-  /// Evaluates purely cosmetic Honor Badges based on trials, quests, streaks,
-  /// and attribute specialization levels.
+  /// Evaluates purely cosmetic Honor Badges based on real completions, levels,
+  /// habit streaks, Focus Chamber time, and attribute specialization levels.
   ({List<HonorBadge> badges, List<HonorBadge> newlyUnlocked})
       evaluateHonorBadges({
     required List<HonorBadge> currentBadges,
-    required List<RealmTrial> trials,
+    required CharacterProfile character,
     required List<CharacterAttribute> attributes,
-    required int completedQuestsCount,
+    required int totalCompletions,
     required int bestHabitStreak,
+    required int totalFocusMinutes,
     DateTime? timestamp,
   }) {
     final now = timestamp ?? DateTime.now();
-    final claimedBadgeIds = trials
-        .where((t) => t.isClaimed && t.rewardBadgeId != null)
-        .map((t) => t.rewardBadgeId!)
-        .toSet();
     final levelByKey = {for (final a in attributes) a.key: a.level};
     int attrLv(String key) => levelByKey[key] ?? 1;
+    final minAttributeLevel = attributes.isEmpty
+        ? 1
+        : attributes.fold<int>(
+            attributes.first.level,
+            (minLv, attr) => attr.level < minLv ? attr.level : minLv,
+          );
 
     final newlyUnlocked = <HonorBadge>[];
     final updated = <HonorBadge>[];
@@ -436,18 +412,29 @@ class ProgressionService {
         continue;
       }
 
-      final shouldUnlock = claimedBadgeIds.contains(badge.id) ||
-          switch (badge.id) {
-            'badge_campaign_star' => completedQuestsCount >= 1,
-            'badge_iron_streak' => bestHabitStreak >= 3,
-            'badge_streak_14' => bestHabitStreak >= 14,
-            'badge_str_titan' => attrLv('strength') >= 5,
-            'badge_int_aether' => attrLv('intelligence') >= 5,
-            'badge_disc_aegis' => attrLv('discipline') >= 5,
-            'badge_soul_lotus' => attrLv('soul') >= 5,
-            'badge_ach_laurel' => attrLv('achievement') >= 5,
-            _ => false,
-          };
+      final shouldUnlock = switch (badge.id) {
+        'badge_gatekeeper' => totalCompletions >= 10,
+        'badge_riftbreaker' => totalCompletions >= 50,
+        'badge_bastion_aegis' => character.level >= 15,
+        'badge_astral_crown' => character.level >= 35,
+        'badge_iron_streak' => bestHabitStreak >= 3,
+        'badge_streak_14' => bestHabitStreak >= 14,
+        'badge_streak_30' => bestHabitStreak >= 30,
+        'badge_focus_master' => totalFocusMinutes >= 300,
+        'badge_fivefold_crest' =>
+            attributes.length >= 5 && minAttributeLevel >= 10,
+        'badge_str_titan' => attrLv('strength') >= 5,
+        'badge_str_apex' => attrLv('strength') >= 20,
+        'badge_int_aether' => attrLv('intelligence') >= 5,
+        'badge_int_apex' => attrLv('intelligence') >= 20,
+        'badge_disc_aegis' => attrLv('discipline') >= 5,
+        'badge_disc_apex' => attrLv('discipline') >= 20,
+        'badge_soul_lotus' => attrLv('soul') >= 5,
+        'badge_soul_apex' => attrLv('soul') >= 20,
+        'badge_ach_laurel' => attrLv('achievement') >= 5,
+        'badge_ach_apex' => attrLv('achievement') >= 20,
+        _ => false,
+      };
 
       if (shouldUnlock) {
         final unlocked = badge.copyWith(unlockedAt: now);
