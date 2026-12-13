@@ -66,7 +66,42 @@ class AnatomicalAvatarStage extends StatefulWidget {
     this.shockwaveTrigger = 0,
     this.shockwaveColor,
     this.shockwaveSlot,
+    this.penaltyTrigger = 0,
+    this.penaltySlot,
+    this.onCharacterTap,
   });
+
+  static const int maxAmbientParticles = 42;
+  static const int minAmbientParticles = 6;
+
+  /// Monotonic sqrt-weighted attribute luminosity factor (`0.12` at Lv. 1 -> `1.0` at Lv. 30+)
+  /// so both early level-ups and de-leveling visibly change zone brightness.
+  static double attributeGlowFactor(int level) {
+    final safe = level < 1 ? 1 : level;
+    final norm = ((safe - 1) / 29.0).clamp(0.0, 1.0);
+    return 0.12 + math.sqrt(norm) * 0.88;
+  }
+
+  /// Overall character aura power factor (`0.0` at Lv. 1 -> `1.0` at Lv. 50+)
+  /// combining rank tier and sqrt-weighted character level.
+  static double characterPowerScale(int characterLevel) {
+    final safe = characterLevel < 1 ? 1 : characterLevel;
+    final current = ProgressionConfig.rankTierForLevel(safe);
+    final idx = ProgressionConfig.rankTiers.indexWhere(
+      (t) => t.code == current.code,
+    );
+    final rankRatio = ((idx < 0 ? 0 : idx) / 5.0).clamp(0.0, 1.0);
+    final levelRatio = math.sqrt(((safe - 1) / 49.0).clamp(0.0, 1.0));
+    return (rankRatio * 0.45 + levelRatio * 0.55).clamp(0.0, 1.0);
+  }
+
+  /// Active rising ambient particle count derived from [characterLevel].
+  static int ambientParticleCount(int characterLevel) {
+    final scale = characterPowerScale(characterLevel);
+    return (minAmbientParticles +
+            (scale * (maxAmbientParticles - minAmbientParticles)).round())
+        .clamp(minAmbientParticles, maxAmbientParticles);
+  }
 
   final AuraStyle activeAura;
   final int characterLevel;
@@ -79,13 +114,21 @@ class AnatomicalAvatarStage extends StatefulWidget {
   final Color? shockwaveColor;
   final int? shockwaveSlot;
 
+  /// Monotonically increasing counter that fires the red penalty flicker/dim pulse.
+  final int penaltyTrigger;
+  final int? penaltySlot;
+
+  /// Called when the user taps directly on the centered anatomical figure.
+  final VoidCallback? onCharacterTap;
+
   @override
   State<AnatomicalAvatarStage> createState() => _AnatomicalAvatarStageState();
 }
 
 class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
     with TickerProviderStateMixin {
-  static const int _maxAmbientParticles = 42;
+  static const int _maxAmbientParticles =
+      AnatomicalAvatarStage.maxAmbientParticles;
   static const int _burstParticleCount = 18;
 
   late final List<_ParticleSeed> _ambientPool;
@@ -94,10 +137,12 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
   late final AnimationController _ambientController;
   late final AnimationController _selectionController;
   late final AnimationController _shockwaveController;
+  late final AnimationController _penaltyController;
 
   AnatomicalBodyGeometry? _cachedGeometry;
   int? _displayedSlot;
   Color _displayedColor = AppColors.cyan;
+  int? _activePenaltySlot;
 
   bool get _animateAmbient =>
       widget.settings.visualEffectsEnabled && !widget.settings.reducedMotion;
@@ -157,6 +202,11 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
       vsync: this,
       duration: const Duration(milliseconds: 1450),
     );
+
+    _penaltyController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
   }
 
   @override
@@ -199,6 +249,15 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
           : const Duration(milliseconds: 1450);
       _shockwaveController.forward(from: 0.0);
     }
+
+    if (widget.penaltyTrigger != oldWidget.penaltyTrigger &&
+        widget.penaltyTrigger > 0) {
+      _activePenaltySlot = widget.penaltySlot ?? _displayedSlot;
+      _penaltyController.duration = widget.settings.reducedMotion
+          ? const Duration(milliseconds: 450)
+          : const Duration(milliseconds: 900);
+      _penaltyController.forward(from: 0.0);
+    }
   }
 
   @override
@@ -206,6 +265,7 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
     _ambientController.dispose();
     _selectionController.dispose();
     _shockwaveController.dispose();
+    _penaltyController.dispose();
     super.dispose();
   }
 
@@ -225,6 +285,7 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
       _ambientController,
       _selectionController,
       _shockwaveController,
+      _penaltyController,
     ]);
 
     // Map attributes cleanly by anatomical slot (0..4)
@@ -261,6 +322,11 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
                         _shockwaveController.value < 1))
                 ? _shockwaveController.value
                 : 0.0;
+            final penaltyProgress = (_penaltyController.isAnimating ||
+                    (_penaltyController.value > 0 &&
+                        _penaltyController.value < 1))
+                ? _penaltyController.value
+                : 0.0;
 
             return Stack(
               alignment: Alignment.center,
@@ -280,6 +346,7 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
                         shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
                         shockwaveColor: widget.shockwaveColor ?? _displayedColor,
                         shockwaveProgress: shockwaveProgress,
+                        penaltyProgress: penaltyProgress,
                         ambientPool: _ambientPool,
                         burstPool: _burstPool,
                         effectsEnabled: widget.settings.visualEffectsEnabled,
@@ -289,25 +356,34 @@ class _AnatomicalAvatarStageState extends State<AnatomicalAvatarStage>
                   ),
                 ),
 
-                // Foreground Layer (Locked Aspect-Ratio Symmetrical Vector Figure)
-                RepaintBoundary(
-                  child: SizedBox(
-                    width: figW,
-                    height: figH,
-                    child: CustomPaint(
-                      painter: _AnatomicalFigurePainter(
-                        cycle: cycle,
-                        aura: widget.activeAura,
-                        geometry: geometry,
-                        slotAttributes: slotAttributes,
-                        selectedSlot: _displayedSlot,
-                        selectedColor: _displayedColor,
-                        selectionMix: selectionMix,
-                        shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
-                        shockwaveColor: widget.shockwaveColor ?? _displayedColor,
-                        shockwaveProgress: shockwaveProgress,
-                        effectsEnabled: widget.settings.visualEffectsEnabled,
-                        animateBreath: _animateAmbient,
+                // Foreground Layer (Locked Aspect-Ratio Symmetrical Vector Figure + Tap Hitbox)
+                GestureDetector(
+                  key: const ValueKey('anatomical_character_hitbox'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onCharacterTap,
+                  child: RepaintBoundary(
+                    child: SizedBox(
+                      width: figW,
+                      height: figH,
+                      child: CustomPaint(
+                        painter: _AnatomicalFigurePainter(
+                          cycle: cycle,
+                          aura: widget.activeAura,
+                          characterLevel: widget.characterLevel,
+                          geometry: geometry,
+                          slotAttributes: slotAttributes,
+                          selectedSlot: _displayedSlot,
+                          selectedColor: _displayedColor,
+                          selectionMix: selectionMix,
+                          shockwaveSlot: widget.shockwaveSlot ?? _displayedSlot,
+                          shockwaveColor:
+                              widget.shockwaveColor ?? _displayedColor,
+                          shockwaveProgress: shockwaveProgress,
+                          penaltySlot: _activePenaltySlot ?? _displayedSlot,
+                          penaltyProgress: penaltyProgress,
+                          effectsEnabled: widget.settings.visualEffectsEnabled,
+                          animateBreath: _animateAmbient,
+                        ),
                       ),
                     ),
                   ),
@@ -335,6 +411,7 @@ class _AuraAndParticlesPainter extends CustomPainter {
     required this.shockwaveSlot,
     required this.shockwaveColor,
     required this.shockwaveProgress,
+    required this.penaltyProgress,
     required this.ambientPool,
     required this.burstPool,
     required this.effectsEnabled,
@@ -351,19 +428,11 @@ class _AuraAndParticlesPainter extends CustomPainter {
   final int? shockwaveSlot;
   final Color shockwaveColor;
   final double shockwaveProgress;
+  final double penaltyProgress;
   final List<_ParticleSeed> ambientPool;
   final List<_ParticleSeed> burstPool;
   final bool effectsEnabled;
   final bool animateParticles;
-
-  /// Rank tier index (0 = E-Rank .. 5 = S-Rank) used to scale aura & particles.
-  int get _rankIndex {
-    final current = ProgressionConfig.rankTierForLevel(characterLevel);
-    final idx = ProgressionConfig.rankTiers.indexWhere(
-      (t) => t.code == current.code,
-    );
-    return idx < 0 ? 0 : idx;
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -376,10 +445,11 @@ class _AuraAndParticlesPainter extends CustomPainter {
     final u = geometry.unit;
     final breath = math.sin(cycle * math.pi * 2);
 
-    // Rank & level progression factor (0.0 at Lv. 1 -> 1.0 at Lv. 50+)
-    final rankRatio = (_rankIndex / 5.0).clamp(0.0, 1.0);
-    final levelRatio = ((characterLevel - 1) / 49.0).clamp(0.0, 1.0);
-    final powerScale = (rankRatio * 0.55 + levelRatio * 0.45).clamp(0.0, 1.0);
+    final powerScale =
+        AnatomicalAvatarStage.characterPowerScale(characterLevel);
+    final penaltyDim = penaltyProgress > 0 && penaltyProgress < 1
+        ? (1.0 - math.sin(penaltyProgress * math.pi) * 0.45)
+        : 1.0;
 
     // Shockwave envelope
     final double shockSurge;
@@ -479,9 +549,8 @@ class _AuraAndParticlesPainter extends CustomPainter {
 
     // 4. Rank-scaled Rising Procedural Aura Particle Pool (zero allocations)
     final activeCount =
-        (10 + (powerScale * (ambientPool.length - 10)).round())
-            .clamp(10, ambientPool.length);
-    final speedMultiplier = 0.85 + powerScale * 0.75;
+        AnatomicalAvatarStage.ambientParticleCount(characterLevel);
+    final speedMultiplier = 0.78 + powerScale * 0.82;
     final particlePaint = Paint()..strokeCap = StrokeCap.round;
 
     for (var i = 0; i < activeCount; i++) {
@@ -490,14 +559,15 @@ class _AuraAndParticlesPainter extends CustomPainter {
           ? (seed.phaseOffset + cycle * seed.speed * speedMultiplier) % 1.0
           : seed.phaseOffset;
       final fade = math.sin(rawPhase * math.pi).clamp(0.0, 1.0);
-      final xBase = cx + seed.xSpread * u * (28 + powerScale * 8);
+      final xBase = cx + seed.xSpread * u * (26 + powerScale * 10);
       final xSway =
           math.sin(rawPhase * math.pi * 2 * seed.swayFreq + i) * seed.swayAmp;
       final px = xBase + xSway;
       final py = baseY - (rawPhase * u * 94);
 
       final color = seed.useSecondary ? secondary : primary;
-      final alpha = (fade * (0.36 + powerScale * 0.42)).clamp(0.0, 0.92);
+      final alpha =
+          (fade * (0.28 + powerScale * 0.56) * penaltyDim).clamp(0.0, 0.94);
 
       // Lightweight energy wisp tail (no per-particle blur for 60 FPS)
       particlePaint
@@ -749,17 +819,19 @@ class _AuraAndParticlesPainter extends CustomPainter {
         oldDelegate.selectionMix != selectionMix ||
         oldDelegate.selectedColor != selectedColor ||
         oldDelegate.shockwaveProgress != shockwaveProgress ||
+        oldDelegate.penaltyProgress != penaltyProgress ||
         oldDelegate.effectsEnabled != effectsEnabled;
   }
 }
 
 /// Foreground layer rendering the 3 stacked anatomical vector layers inside the
 /// locked aspect-ratio canvas with breathing motion, level-scaled conduits,
-/// attribute zone illumination, and meridian-traveling shockwave.
+/// attribute zone illumination, fatigue dimming, penalty flicker, and shockwave.
 class _AnatomicalFigurePainter extends CustomPainter {
   const _AnatomicalFigurePainter({
     required this.cycle,
     required this.aura,
+    required this.characterLevel,
     required this.geometry,
     required this.slotAttributes,
     required this.selectedSlot,
@@ -768,12 +840,15 @@ class _AnatomicalFigurePainter extends CustomPainter {
     required this.shockwaveSlot,
     required this.shockwaveColor,
     required this.shockwaveProgress,
+    required this.penaltySlot,
+    required this.penaltyProgress,
     required this.effectsEnabled,
     required this.animateBreath,
   });
 
   final double cycle;
   final AuraStyle aura;
+  final int characterLevel;
   final AnatomicalBodyGeometry geometry;
   final Map<int, CharacterAttribute> slotAttributes;
   final int? selectedSlot;
@@ -782,17 +857,17 @@ class _AnatomicalFigurePainter extends CustomPainter {
   final int? shockwaveSlot;
   final Color shockwaveColor;
   final double shockwaveProgress;
+  final int? penaltySlot;
+  final double penaltyProgress;
   final bool effectsEnabled;
   final bool animateBreath;
 
-  /// Maps an attribute's level into a normalized 0.16..1.0 intensity factor:
-  /// Lv. 1 renders a clean faint blueprint, scaling smoothly brighter through Lv. 30+.
-  double _levelScale(int level) {
-    final normalized = ((level - 1) / 29.0).clamp(0.0, 1.0);
-    return 0.16 + Curves.easeOut.transform(normalized) * 0.84;
-  }
+  double _levelScale(int level) =>
+      AnatomicalAvatarStage.attributeGlowFactor(level);
 
   int _levelForSlot(int slot) => slotAttributes[slot]?.level ?? 1;
+
+  bool _isFatiguedSlot(int slot) => slotAttributes[slot]?.isFatigued ?? false;
 
   Color _colorForSlot(int slot) {
     final attr = slotAttributes[slot];
@@ -853,9 +928,11 @@ class _AnatomicalFigurePainter extends CustomPainter {
     }
 
     // =========================================================================
-    // LAYER 1: Outer Silhouette & Crisp Rim Glow
+    // LAYER 1: Outer Silhouette & Level-Scaled Rim Glow
     // =========================================================================
-    _paintLayer1Silhouette(canvas, g, activeRimTint, shockSurge);
+    final powerScale =
+        AnatomicalAvatarStage.characterPowerScale(characterLevel);
+    _paintLayer1Silhouette(canvas, g, activeRimTint, powerScale, shockSurge);
 
     // =========================================================================
     // LAYER 2: Internal Skeletal & Meridian Energy Network
@@ -873,22 +950,42 @@ class _AnatomicalFigurePainter extends CustomPainter {
     // =========================================================================
     // LAYER 3: All 5 Distinct Anatomical Attribute Highlight Zones
     // =========================================================================
+    final penaltyActive = penaltyProgress > 0 && penaltyProgress < 1;
+    final penaltyEnvelope =
+        penaltyActive ? math.sin(penaltyProgress * math.pi) : 0.0;
+    final penaltyFlicker = penaltyActive
+        ? (0.5 + 0.5 * math.sin(penaltyProgress * math.pi * 7)).clamp(0.0, 1.0)
+        : 0.0;
+
     for (var slot = 0; slot < 5; slot++) {
       final attrLevel = _levelForSlot(slot);
-      final color = _colorForSlot(slot);
+      final fatigued = _isFatiguedSlot(slot);
+      var color = _colorForSlot(slot);
+      if (fatigued) {
+        color = Color.lerp(color, const Color(0xFF7C5A66), 0.38)!;
+      }
       final levelScale = _levelScale(attrLevel);
 
       final isSelected = selectedSlot == slot && selectionMix > 0.01;
       final isShockTarget = shockwaveSlot == slot && shockSurge > 0.01;
+      final isPenaltyTarget = penaltyActive && penaltySlot == slot;
 
-      // Selection ramps chosen zone to 1.0 luminous intensity while dimming others
+      // Selection ramps chosen zone to full luminous intensity while dimming others
       double intensity;
       if (isSelected) {
-        intensity = (levelScale * 0.45 + (1.0 - levelScale * 0.45) * selectionMix)
+        intensity = (levelScale * 0.48 + (1.0 - levelScale * 0.48) * selectionMix)
             .clamp(0.0, 1.0);
       } else {
         final dimFactor = 1.0 - 0.68 * selectionMix;
-        intensity = (levelScale * 0.56 * dimFactor).clamp(0.07, 0.72);
+        intensity = (levelScale * 0.68 * dimFactor).clamp(0.05, 0.85);
+      }
+      if (fatigued) {
+        intensity *= 0.38;
+      }
+      if (isPenaltyTarget) {
+        color = Color.lerp(color, AppColors.danger, 0.72 * penaltyEnvelope)!;
+        intensity = (intensity * (1.0 - 0.45 * penaltyEnvelope)) +
+            (0.45 * penaltyFlicker * penaltyEnvelope);
       }
       if (isShockTarget) {
         intensity = math.max(intensity, 0.85 + shockSurge * 0.45);
@@ -901,9 +998,36 @@ class _AnatomicalFigurePainter extends CustomPainter {
         color: color,
         attrLevel: attrLevel,
         intensity: intensity,
-        isFocused: isSelected || isShockTarget,
+        isFocused: isSelected || isShockTarget || isPenaltyTarget,
         surge: isShockTarget ? shockSurge : 0.0,
         pulse: pulse,
+      );
+    }
+
+    // Brief crimson penalty pulse ring on penalized body region
+    if (penaltyActive && penaltySlot != null) {
+      final focal = g.focalPointsBySlot[penaltySlot!] ?? g.soulCoreCenter;
+      final flickerAlpha =
+          (penaltyEnvelope * (0.35 + 0.55 * penaltyFlicker)).clamp(0.0, 0.85);
+      final r = u * (10 + penaltyProgress * 16);
+      canvas.drawCircle(
+        focal,
+        r,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              AppColors.danger.withValues(alpha: flickerAlpha * 0.48),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: focal, radius: r)),
+      );
+      canvas.drawCircle(
+        focal,
+        u * (7 + penaltyProgress * 14),
+        Paint()
+          ..color = AppColors.danger.withValues(alpha: flickerAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
       );
     }
 
@@ -929,6 +1053,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
     Canvas canvas,
     AnatomicalBodyGeometry g,
     Color rimColor,
+    double powerScale,
     double shockSurge,
   ) {
     final bounds = Rect.fromLTWH(
@@ -938,7 +1063,7 @@ class _AnatomicalFigurePainter extends CustomPainter {
       g.baseY - g.topY,
     );
 
-    // Sleek dark-obsidian anatomical fill with subtle top-lit sheen
+    // Sleek dark-obsidian anatomical fill with level-reactive top sheen
     canvas.drawPath(
       g.bodySilhouette,
       Paint()
@@ -946,7 +1071,11 @@ class _AnatomicalFigurePainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color.lerp(const Color(0xFF101D36), rimColor, 0.14)!,
+            Color.lerp(
+              const Color(0xFF0D172B),
+              rimColor,
+              0.08 + powerScale * 0.14,
+            )!,
             const Color(0xFF0A1326),
             const Color(0xFF060B18),
           ],
@@ -963,7 +1092,9 @@ class _AnatomicalFigurePainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            rimColor.withValues(alpha: 0.10 + shockSurge * 0.12),
+            rimColor.withValues(
+              alpha: 0.06 + powerScale * 0.12 + shockSurge * 0.12,
+            ),
             Colors.transparent,
           ],
         ).createShader(
@@ -975,23 +1106,30 @@ class _AnatomicalFigurePainter extends CustomPainter {
     );
     canvas.restore();
 
-    // Soft outer rim glow + crisp sharp rim-light outline
+    // Level-scaled outer rim glow + crisp rim-light outline
     if (effectsEnabled) {
       canvas.drawPath(
         g.bodySilhouette,
         Paint()
-          ..color = rimColor.withValues(alpha: 0.28 + shockSurge * 0.22)
+          ..color = rimColor.withValues(
+            alpha: (0.14 + powerScale * 0.34 + shockSurge * 0.24).clamp(0.0, 0.85),
+          )
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.2
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5),
+          ..strokeWidth = 2.4 + powerScale * 1.8
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.normal,
+            3.0 + powerScale * 3.0,
+          ),
       );
     }
     canvas.drawPath(
       g.bodySilhouette,
       Paint()
-        ..color = rimColor.withValues(alpha: 0.72 + shockSurge * 0.24)
+        ..color = rimColor.withValues(
+          alpha: (0.38 + powerScale * 0.52 + shockSurge * 0.22).clamp(0.0, 1.0),
+        )
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
+        ..strokeWidth = 1.05 + powerScale * 0.45
         ..strokeJoin = StrokeJoin.round,
     );
   }
@@ -1460,11 +1598,13 @@ class _AnatomicalFigurePainter extends CustomPainter {
   bool shouldRepaint(covariant _AnatomicalFigurePainter oldDelegate) {
     return oldDelegate.cycle != cycle ||
         oldDelegate.aura.id != aura.id ||
+        oldDelegate.characterLevel != characterLevel ||
         oldDelegate.geometry != geometry ||
         oldDelegate.selectedSlot != selectedSlot ||
         oldDelegate.selectedColor != selectedColor ||
         oldDelegate.selectionMix != selectionMix ||
         oldDelegate.shockwaveProgress != shockwaveProgress ||
+        oldDelegate.penaltyProgress != penaltyProgress ||
         oldDelegate.effectsEnabled != effectsEnabled ||
         oldDelegate.slotAttributes != slotAttributes;
   }

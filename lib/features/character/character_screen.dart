@@ -40,6 +40,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
   int _shockwaveTrigger = 0;
   Color? _shockwaveColor;
   int? _shockwaveSlot;
+  int _penaltyTrigger = 0;
+  int? _penaltySlot;
   Timer? _shockwaveTimer;
 
   @override
@@ -95,6 +97,27 @@ class _CharacterScreenState extends State<CharacterScreen> {
     });
   }
 
+  void _triggerPenaltyFlicker(CharacterAttribute attr) {
+    final controller = AppScope.read(context);
+    final holdDuration = controller.settings.reducedMotion
+        ? const Duration(milliseconds: 450)
+        : const Duration(milliseconds: 900);
+
+    _shockwaveTimer?.cancel();
+    setState(() {
+      _penaltyTrigger += 1;
+      _penaltySlot = anatomicalSlotForAttribute(attr);
+      if (_isDrawerExpanded) {
+        _isShockwaveFading = true;
+      }
+    });
+
+    _shockwaveTimer = Timer(holdDuration, () {
+      if (!mounted) return;
+      setState(() => _isShockwaveFading = false);
+    });
+  }
+
   Future<void> _handleCompleteActivity(
     Activity activity,
     CharacterAttribute attr,
@@ -102,6 +125,96 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final controller = AppScope.read(context);
     _triggerCompletionShockwave(attr);
     await controller.completeActivity(activity.id);
+  }
+
+  Future<void> _handleLogPenalty(
+    BuildContext context,
+    Activity activity,
+    CharacterAttribute attr,
+  ) async {
+    final controller = AppScope.read(context);
+    if (activity.hasPenalty) {
+      _triggerPenaltyFlicker(attr);
+      await controller.logActivityPenalty(activity.id);
+      return;
+    }
+
+    // For activities with PenaltyType.none triggered via overflow menu, let user pick
+    final chosen = await showModalBottomSheet<PenaltyType>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'LOG MANUAL SLIP · ${attr.name.toUpperCase()}',
+                  style: AppTypography.systemTag.copyWith(color: AppColors.danger),
+                ),
+                const SizedBox(height: 6),
+                Text(activity.title, style: AppTypography.titleLarge),
+                const SizedBox(height: 4),
+                Text(
+                  'Choose a consequence for this miss, or cancel to leave it unpenalized.',
+                  style: AppTypography.bodySmall,
+                ),
+                const SizedBox(height: 14),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.trending_down_rounded,
+                    color: AppColors.danger,
+                  ),
+                  title: Text('Attribute XP Loss (-${activity.penaltyXp} XP)'),
+                  subtitle: const Text(
+                    'Deducts XP and may de-level attribute & character.',
+                    style: AppTypography.bodySmall,
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(PenaltyType.xpLoss),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.bolt_outlined,
+                    color: AppColors.warning,
+                  ),
+                  title: const Text('Attribute Fatigue Debuff'),
+                  subtitle: const Text(
+                    'Dims anatomical glow & halves XP on next completion.',
+                    style: AppTypography.bodySmall,
+                  ),
+                  onTap: () => Navigator.of(sheetContext)
+                      .pop(PenaltyType.attributeFatigue),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.restart_alt_rounded,
+                    color: AppColors.iceBlue,
+                  ),
+                  title: const Text('Streak Reset'),
+                  subtitle: const Text(
+                    'Resets active streak to 0 while keeping best record.',
+                    style: AppTypography.bodySmall,
+                  ),
+                  onTap: () =>
+                      Navigator.of(sheetContext).pop(PenaltyType.streakReset),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosen != null && mounted) {
+      _triggerPenaltyFlicker(attr);
+      await controller.logActivityPenalty(activity.id, overrideType: chosen);
+    }
   }
 
   Future<void> _showLogQuantitySheet(
@@ -235,7 +348,9 @@ class _CharacterScreenState extends State<CharacterScreen> {
                   ),
                 ),
 
-                // Center Stage: Full-height anatomical silhouette (tap empty space to deselect)
+                // Center Stage: Full-height anatomical silhouette
+                // - Empty background tap deselects attribute
+                // - Character tap opens Radar & Chronicle (or collapses expanded drawer first)
                 Positioned.fill(
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
@@ -251,6 +366,15 @@ class _CharacterScreenState extends State<CharacterScreen> {
                         shockwaveTrigger: _shockwaveTrigger,
                         shockwaveColor: _shockwaveColor,
                         shockwaveSlot: _shockwaveSlot,
+                        penaltyTrigger: _penaltyTrigger,
+                        penaltySlot: _penaltySlot,
+                        onCharacterTap: () {
+                          if (_isDrawerExpanded) {
+                            setState(() => _isDrawerExpanded = false);
+                          } else {
+                            _showRadarChronicleModal(context);
+                          }
+                        },
                       ),
                     ),
                   ),
@@ -368,19 +492,10 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
                           const SizedBox(width: 10),
 
-                          // TOP-RIGHT HUD: Compact Icon Buttons
+                          // TOP-RIGHT HUD: Minimal Icon Buttons (Achievements/Titles & Settings)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _HudIconButton(
-                                key: const ValueKey('hud_radar_button'),
-                                tooltip: 'Attribute Radar & Chronicle',
-                                icon: Icons.radar_rounded,
-                                accentColor: auraColor,
-                                onPressed: () =>
-                                    _showRadarChronicleModal(context),
-                              ),
-                              const SizedBox(width: 7),
                               _HudIconButton(
                                 key: const ValueKey('hud_achievements_button'),
                                 tooltip: 'Achievements, Titles, Auras & Daily',
@@ -429,6 +544,11 @@ class _CharacterScreenState extends State<CharacterScreen> {
                       ),
                       onCompleteActivity: (activity) =>
                           _handleCompleteActivity(activity, selectedAttribute),
+                      onLogPenalty: (activity) => _handleLogPenalty(
+                        context,
+                        activity,
+                        selectedAttribute,
+                      ),
                       onLogQuantity: (activity) => _showLogQuantitySheet(
                         context,
                         activity,

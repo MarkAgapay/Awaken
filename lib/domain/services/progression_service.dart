@@ -61,16 +61,47 @@ class ProgressionAwardResult {
   bool get hasLevelUps => levelUpEvents.isNotEmpty;
 }
 
+/// Output of deducting XP during a manual penalty (supporting real de-leveling).
+class ProgressionDeductionResult {
+  const ProgressionDeductionResult({
+    required this.updatedCharacter,
+    required this.updatedAttribute,
+    required this.xpDeducted,
+    required this.attributePreviousLevel,
+    required this.attributeNewLevel,
+    required this.characterPreviousLevel,
+    required this.characterNewLevel,
+    required this.previousRankCode,
+    required this.newRankCode,
+  });
+
+  final CharacterProfile updatedCharacter;
+  final CharacterAttribute updatedAttribute;
+  final int xpDeducted;
+  final int attributePreviousLevel;
+  final int attributeNewLevel;
+  final int characterPreviousLevel;
+  final int characterNewLevel;
+  final String previousRankCode;
+  final String newRankCode;
+
+  bool get didAttributeDeLevel => attributeNewLevel < attributePreviousLevel;
+  bool get didCharacterDeLevel => characterNewLevel < characterPreviousLevel;
+  bool get didRankDrop => newRankCode != previousRankCode;
+}
+
 class _LevelCalculation {
   const _LevelCalculation({
     required this.level,
     required this.currentXp,
     required this.totalXp,
+    this.actualDelta = 0,
   });
 
   final int level;
   final int currentXp;
   final int totalXp;
+  final int actualDelta;
 }
 
 /// Centralized progression engine.
@@ -197,6 +228,80 @@ class ProgressionService {
       updatedAttribute: updatedAttribute,
       xpAwarded: xpAmount,
       levelUpEvents: events,
+    );
+  }
+
+  /// Deducts [xpPenalty] from [attribute] and overall [character] during an
+  /// optional manual penalty.
+  ///
+  /// When [currentXp] drops below 0, decrements level and rolls remaining
+  /// deduction into the previous level's XP threshold, floored at Level 1 (0 XP).
+  ProgressionDeductionResult deductExperience({
+    required CharacterProfile character,
+    required CharacterAttribute attribute,
+    required int xpPenalty,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    final prevRank = ProgressionConfig.rankTierForLevel(character.level).code;
+
+    if (xpPenalty <= 0) {
+      return ProgressionDeductionResult(
+        updatedCharacter: character,
+        updatedAttribute: attribute,
+        xpDeducted: 0,
+        attributePreviousLevel: attribute.level,
+        attributeNewLevel: attribute.level,
+        characterPreviousLevel: character.level,
+        characterNewLevel: character.level,
+        previousRankCode: prevRank,
+        newRankCode: prevRank,
+      );
+    }
+
+    final attrCalc = _deductXp(
+      startLevel: attribute.level,
+      startCurrentXp: attribute.currentXp,
+      startTotalXp: attribute.totalXp,
+      xpToDeduct: xpPenalty,
+      thresholdForLevel: attributeXpToNextLevel,
+    );
+
+    final charCalc = _deductXp(
+      startLevel: character.level,
+      startCurrentXp: character.currentXp,
+      startTotalXp: character.totalXp,
+      xpToDeduct: attrCalc.actualDelta,
+      thresholdForLevel: characterXpToNextLevel,
+    );
+
+    final updatedAttribute = attribute.copyWith(
+      level: attrCalc.level,
+      currentXp: attrCalc.currentXp,
+      totalXp: attrCalc.totalXp,
+      updatedAt: now,
+    );
+
+    final updatedCharacter = character.copyWith(
+      level: charCalc.level,
+      currentXp: charCalc.currentXp,
+      totalXp: charCalc.totalXp,
+      updatedAt: now,
+    );
+
+    final newRank =
+        ProgressionConfig.rankTierForLevel(updatedCharacter.level).code;
+
+    return ProgressionDeductionResult(
+      updatedCharacter: updatedCharacter,
+      updatedAttribute: updatedAttribute,
+      xpDeducted: attrCalc.actualDelta,
+      attributePreviousLevel: attribute.level,
+      attributeNewLevel: updatedAttribute.level,
+      characterPreviousLevel: character.level,
+      characterNewLevel: updatedCharacter.level,
+      previousRankCode: prevRank,
+      newRankCode: newRank,
     );
   }
 
@@ -470,6 +575,46 @@ class ProgressionService {
       level: level,
       currentXp: currentXp,
       totalXp: totalXp,
+      actualDelta: xpToAdd,
+    );
+  }
+
+  _LevelCalculation _deductXp({
+    required int startLevel,
+    required int startCurrentXp,
+    required int startTotalXp,
+    required int xpToDeduct,
+    required int Function(int level) thresholdForLevel,
+  }) {
+    var level = startLevel < 1 ? 1 : startLevel;
+    var currentXp = startCurrentXp < 0 ? 0 : startCurrentXp;
+    var remaining = xpToDeduct < 0 ? 0 : xpToDeduct;
+    var actualDeducted = 0;
+
+    while (remaining > 0) {
+      if (currentXp >= remaining) {
+        currentXp -= remaining;
+        actualDeducted += remaining;
+        remaining = 0;
+      } else {
+        actualDeducted += currentXp;
+        remaining -= currentXp;
+        currentXp = 0;
+        if (level > 1) {
+          level -= 1;
+          currentXp = thresholdForLevel(level);
+        } else {
+          break;
+        }
+      }
+    }
+
+    final nextTotal = (startTotalXp - actualDeducted);
+    return _LevelCalculation(
+      level: level,
+      currentXp: currentXp,
+      totalXp: nextTotal < 0 ? 0 : nextTotal,
+      actualDelta: actualDeducted,
     );
   }
 }

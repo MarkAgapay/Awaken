@@ -4,6 +4,7 @@ import 'activity_completion.dart';
 import 'aura_style.dart';
 import 'character_attribute.dart';
 import 'character_profile.dart';
+import 'chronicle_entry.dart';
 import 'daily_directive.dart';
 import 'honor_badge.dart';
 import 'system_settings.dart';
@@ -23,6 +24,7 @@ class AppSnapshot {
     required this.attributes,
     required this.activities,
     required this.completions,
+    this.chronicleEntries = const [],
     required this.achievements,
     required this.auras,
     required this.honorBadges,
@@ -32,7 +34,7 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 8;
+  static const int currentSchemaVersion = 9;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -42,6 +44,7 @@ class AppSnapshot {
   final List<CharacterAttribute> attributes;
   final List<Activity> activities;
   final List<ActivityCompletion> completions;
+  final List<ChronicleEntry> chronicleEntries;
   final List<Achievement> achievements;
   final List<AuraStyle> auras;
   final List<HonorBadge> honorBadges;
@@ -61,6 +64,7 @@ class AppSnapshot {
       attributes: CharacterAttribute.defaults(now: timestamp),
       activities: const [],
       completions: const [],
+      chronicleEntries: const [],
       achievements: Achievement.defaults(),
       auras: AuraStyle.catalog(initialUnlockTime: timestamp),
       honorBadges: HonorBadge.catalog(),
@@ -79,6 +83,7 @@ class AppSnapshot {
     List<CharacterAttribute>? attributes,
     List<Activity>? activities,
     List<ActivityCompletion>? completions,
+    List<ChronicleEntry>? chronicleEntries,
     List<Achievement>? achievements,
     List<AuraStyle>? auras,
     List<HonorBadge>? honorBadges,
@@ -96,6 +101,7 @@ class AppSnapshot {
       attributes: attributes ?? this.attributes,
       activities: activities ?? this.activities,
       completions: completions ?? this.completions,
+      chronicleEntries: chronicleEntries ?? this.chronicleEntries,
       achievements: achievements ?? this.achievements,
       auras: auras ?? this.auras,
       honorBadges: honorBadges ?? this.honorBadges,
@@ -117,6 +123,7 @@ class AppSnapshot {
       'attributes': attributes.map((e) => e.toJson()).toList(),
       'activities': activities.map((e) => e.toJson()).toList(),
       'completions': completions.map((e) => e.toJson()).toList(),
+      'chronicleEntries': chronicleEntries.map((e) => e.toJson()).toList(),
       'achievements': achievements.map((e) => e.toJson()).toList(),
       'auras': auras.map((e) => e.toJson()).toList(),
       'honorBadges': honorBadges.map((e) => e.toJson()).toList(),
@@ -151,6 +158,32 @@ class AppSnapshot {
             .map(ActivityCompletion.fromJson)
             .toList() ??
         <ActivityCompletion>[];
+
+    final parsedChronicle = (json['chronicleEntries'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(ChronicleEntry.fromJson)
+            .toList() ??
+        <ChronicleEntry>[];
+
+    // Seed Chronicle from existing completions for seamless pre-v9 migration
+    final chronicleEntries = parsedChronicle.isNotEmpty
+        ? parsedChronicle
+        : rawCompletions
+            .take(50)
+            .map(
+              (c) => ChronicleEntry(
+                id: 'chr_${c.id}',
+                type: ChronicleEventType.taskCompleted,
+                title: c.activityTitleSnapshot,
+                detail: c.xpAwarded > 0
+                    ? '+${c.xpAwarded} XP · ${c.attributeNameSnapshot}'
+                    : '+${c.quantity} logged · ${c.attributeNameSnapshot}',
+                timestamp: c.completedAt,
+                attributeId: c.attributeId,
+                xpDelta: c.xpAwarded,
+              ),
+            )
+            .toList();
 
     final savedAchievements = (json['achievements'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
@@ -224,6 +257,7 @@ class AppSnapshot {
           : rawAttributes,
       activities: rawActivities,
       completions: rawCompletions,
+      chronicleEntries: chronicleEntries,
       achievements: mergedAchievements,
       auras: mergedAuras,
       honorBadges: mergedBadges,

@@ -7,9 +7,11 @@ import 'package:project_awakening/core/theme/app_theme.dart';
 import 'package:project_awakening/core/widgets/system_notification_banner.dart';
 import 'package:project_awakening/core/widgets/xp_burst_overlay.dart';
 import 'package:project_awakening/data/models/activity.dart';
+import 'package:project_awakening/data/models/activity_completion.dart';
 import 'package:project_awakening/data/models/app_snapshot.dart';
 import 'package:project_awakening/data/models/aura_style.dart';
 import 'package:project_awakening/data/models/character_attribute.dart';
+import 'package:project_awakening/data/models/chronicle_entry.dart';
 import 'package:project_awakening/data/models/system_settings.dart';
 import 'package:project_awakening/data/repositories/app_data_repository.dart';
 import 'package:project_awakening/domain/services/local_notification_service.dart';
@@ -119,6 +121,168 @@ void main() {
     },
   );
 
+  test('Level-to-glow scaling and particle density scale up and drop proportionally on de-level', () {
+    final g1 = AnatomicalAvatarStage.attributeGlowFactor(1);
+    final g2 = AnatomicalAvatarStage.attributeGlowFactor(2);
+    final g10 = AnatomicalAvatarStage.attributeGlowFactor(10);
+    final g30 = AnatomicalAvatarStage.attributeGlowFactor(30);
+    expect(g1, lessThan(g2));
+    expect(g2, lessThan(g10));
+    expect(g10, lessThan(g30));
+    expect(g30, closeTo(1.0, 0.001));
+
+    final p1 = AnatomicalAvatarStage.ambientParticleCount(1);
+    final p12 = AnatomicalAvatarStage.ambientParticleCount(12);
+    final p50 = AnatomicalAvatarStage.ambientParticleCount(50);
+    expect(p1, lessThan(p12));
+    expect(p12, lessThan(p50));
+    expect(p50, AnatomicalAvatarStage.maxAmbientParticles);
+  });
+
+  test('Manual penalties support real de-leveling (floored at Lv. 1), fatigue debuff, streak reset, and Chronicle logging', () async {
+    final now = DateTime.now();
+    final xpPenaltyHabit = Activity(
+      id: 'act_xp_pen',
+      title: 'Daily Lift',
+      description: '',
+      type: ActivityType.habit,
+      attributeId: 'attr_strength',
+      xpReward: 70, // Lv 1 attr needs 60 XP -> Lv 2 with 10 XP
+      trackingRule: const TrackingRule(mode: TrackingMode.dailyMultiple),
+      status: ActivityStatus.active,
+      completionCount: 0,
+      penaltyType: PenaltyType.xpLoss,
+      penaltyXp: 25,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final fatigueHabit = Activity(
+      id: 'act_fatigue',
+      title: 'Deep Reading',
+      description: '',
+      type: ActivityType.habit,
+      attributeId: 'attr_intelligence',
+      xpReward: 40,
+      trackingRule: const TrackingRule(mode: TrackingMode.dailyMultiple),
+      status: ActivityStatus.active,
+      completionCount: 0,
+      penaltyType: PenaltyType.attributeFatigue,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final streakHabit = Activity(
+      id: 'act_streak',
+      title: 'Morning Discipline',
+      description: '',
+      type: ActivityType.habit,
+      attributeId: 'attr_discipline',
+      xpReward: 20,
+      trackingRule: const TrackingRule(mode: TrackingMode.dailyMultiple),
+      status: ActivityStatus.active,
+      completionCount: 3,
+      bestStreak: 0,
+      penaltyType: PenaltyType.streakReset,
+      createdAt: now.subtract(const Duration(days: 5)),
+      updatedAt: now,
+    );
+
+    final seededCompletions = [
+      ActivityCompletion(
+        id: 'c1',
+        activityId: 'act_streak',
+        activityTitleSnapshot: 'Morning Discipline',
+        activityType: ActivityType.habit,
+        attributeId: 'attr_discipline',
+        attributeNameSnapshot: 'Discipline',
+        xpAwarded: 20,
+        completedAt: now.subtract(const Duration(days: 2)),
+      ),
+      ActivityCompletion(
+        id: 'c2',
+        activityId: 'act_streak',
+        activityTitleSnapshot: 'Morning Discipline',
+        activityType: ActivityType.habit,
+        attributeId: 'attr_discipline',
+        attributeNameSnapshot: 'Discipline',
+        xpAwarded: 20,
+        completedAt: now.subtract(const Duration(days: 1)),
+      ),
+      ActivityCompletion(
+        id: 'c3',
+        activityId: 'act_streak',
+        activityTitleSnapshot: 'Morning Discipline',
+        activityType: ActivityType.habit,
+        attributeId: 'attr_discipline',
+        attributeNameSnapshot: 'Discipline',
+        xpAwarded: 20,
+        completedAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ];
+
+    final snapshot = AppSnapshot.initial(now: now).copyWith(
+      onboardingCompleted: true,
+      activities: [xpPenaltyHabit, fatigueHabit, streakHabit],
+      completions: seededCompletions,
+    );
+
+    final controller = AppController(
+      repository: _InMemoryRepository(snapshot),
+      notificationService: _NoOpNotificationService(),
+      feedbackService: const _NoOpFeedbackService(),
+    );
+    await controller.initialize();
+
+    // 1. Level up Strength & Character via two completions (140 XP)
+    await controller.completeActivity('act_xp_pen');
+    await controller.completeActivity('act_xp_pen');
+    expect(controller.attributeByKey('strength').level, 2);
+    expect(controller.character.level, 2);
+
+    // 2. Apply XP penalty large enough to de-level both Attribute & Character
+    final outcome = await controller.logActivityPenalty(
+      'act_xp_pen',
+      overrideType: PenaltyType.xpLoss,
+      overrideXp: 100,
+    );
+    expect(outcome?.didDeLevel, isTrue);
+    expect(controller.attributeByKey('strength').level, 1);
+    expect(controller.attributeByKey('strength').currentXp, 40);
+    expect(controller.character.level, 1);
+    expect(controller.character.currentXp, 40);
+    expect(
+      controller.chronicleEntries.any((e) => e.type == ChronicleEventType.levelDown),
+      isTrue,
+    );
+    expect(
+      controller.chronicleEntries.any((e) => e.type == ChronicleEventType.penaltyLogged),
+      isTrue,
+    );
+
+    // 3. Floor check: deducting huge XP never drops below Level 1 / 0 XP
+    await controller.logActivityPenalty(
+      'act_xp_pen',
+      overrideType: PenaltyType.xpLoss,
+      overrideXp: 500,
+    );
+    expect(controller.attributeByKey('strength').level, 1);
+    expect(controller.attributeByKey('strength').currentXp, 0);
+    expect(controller.character.level, 1);
+    expect(controller.character.currentXp, 0);
+
+    // 4. Fatigue debuff dims attribute, halves next XP, then clears
+    await controller.logActivityPenalty('act_fatigue');
+    expect(controller.attributeByKey('intelligence').isFatigued, isTrue);
+    await controller.completeActivity('act_fatigue'); // 40 XP * 0.5 = 20 XP
+    expect(controller.attributeByKey('intelligence').isFatigued, isFalse);
+    expect(controller.attributeByKey('intelligence').currentXp, 20);
+
+    // 5. Streak reset zeroes active streak while preserving best streak (3d)
+    expect(controller.streakDaysForActivity('act_streak'), 3);
+    await controller.logActivityPenalty('act_streak');
+    expect(controller.streakDaysForActivity('act_streak'), 0);
+    expect(controller.bestHabitStreak, greaterThanOrEqualTo(3));
+  });
+
   test('AppSnapshot.fromJson cleanly migrates legacy v7 data to schema v8', () {
     final legacyJson = {
       'schemaVersion': 7,
@@ -192,6 +356,8 @@ void main() {
         trackingRule: const TrackingRule(mode: TrackingMode.singleCompletion),
         status: ActivityStatus.active,
         completionCount: 0,
+        penaltyType: PenaltyType.xpLoss,
+        penaltyXp: 15,
         createdAt: now,
         updatedAt: now,
       );
@@ -217,8 +383,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Verify Top-Left HUD & 5-slot bottom dock render without overflow
+      // Verify Top-Left HUD, minimal Top-Right HUD (no redundant Radar icon), & 5-slot dock
       expect(find.byKey(const ValueKey('top_left_identity_hud')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hud_radar_button')), findsNothing);
+      expect(find.byKey(const ValueKey('hud_achievements_button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hud_settings_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('dock_attr_strength')), findsOneWidget);
       expect(find.byKey(const ValueKey('dock_attr_intelligence')), findsOneWidget);
       expect(find.byKey(const ValueKey('dock_attr_discipline')), findsOneWidget);
@@ -232,10 +401,11 @@ void main() {
       expect(find.text('Tasks (1)'), findsOneWidget);
       expect(find.byKey(const ValueKey('stage1_add_button')), findsOneWidget);
 
-      // Stage 2: Tap Tasks (1) -> Translucent task drawer expands showing task
+      // Stage 2: Tap Tasks (1) -> Translucent task drawer expands showing task & '-' penalty button
       await tester.tap(find.byKey(const ValueKey('stage1_tasks_button')));
       await tester.pumpAndSettle();
       expect(find.text('Push-up Session'), findsOneWidget);
+      expect(find.byKey(const ValueKey('task_penalty_act_str_1')), findsOneWidget);
 
       // Complete task -> awards XP & triggers shockwave fade-out then restore
       await tester.tap(find.byKey(const ValueKey('task_check_act_str_1')));
@@ -254,14 +424,16 @@ void main() {
       expect(find.byKey(const ValueKey('stage1_tasks_button')), findsNothing);
       expect(find.byKey(const ValueKey('stage2_collapse_button')), findsNothing);
 
-      // Open Top-Right Radar/Chronicle modal and close cleanly
-      await tester.tap(find.byKey(const ValueKey('hud_radar_button')));
+      // Tap the central anatomical character model -> opens Status Radar & Chronicle modal
+      await tester.tap(find.byKey(const ValueKey('anatomical_character_hitbox')));
       await tester.pumpAndSettle();
-      expect(find.text('Radar'), findsOneWidget);
-      expect(find.text('Chronicle'), findsOneWidget);
-      await tester.tap(find.text('Chronicle'));
-      await tester.pumpAndSettle();
+      expect(find.text('Radar & Log'), findsOneWidget);
+      expect(find.text('ATTRIBUTE RESONANCE'), findsOneWidget);
       expect(find.text('SYSTEM CHRONICLE'), findsOneWidget);
+      expect(find.text('Push-up Session'), findsOneWidget);
+      await tester.tap(find.text('Analytics'));
+      await tester.pumpAndSettle();
+      expect(find.text('7-Day Progression Log'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 

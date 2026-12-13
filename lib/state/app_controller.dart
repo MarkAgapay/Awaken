@@ -13,6 +13,7 @@ import '../../data/models/app_snapshot.dart';
 import '../../data/models/aura_style.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
+import '../../data/models/chronicle_entry.dart';
 import '../../data/models/daily_directive.dart';
 import '../../data/models/honor_badge.dart';
 import '../../data/models/system_settings.dart';
@@ -53,6 +54,23 @@ class XpBurstEvent {
   final Color color;
 }
 
+/// Summary returned when a manual penalty / slip is logged on a task or habit.
+class PenaltyOutcome {
+  const PenaltyOutcome({
+    required this.attributeId,
+    required this.penaltyType,
+    required this.summary,
+    this.xpDeducted = 0,
+    this.didDeLevel = false,
+  });
+
+  final String attributeId;
+  final PenaltyType penaltyType;
+  final String summary;
+  final int xpDeducted;
+  final bool didDeLevel;
+}
+
 /// Primary application state controller coordinating persistence, progression,
 /// tasks/habits, Daily Directives, Focus Chamber, Auras, Achievements, Titles,
 /// Badges, analytics, and backup.
@@ -91,6 +109,8 @@ class AppController extends ChangeNotifier {
   List<Activity> get activities => List.unmodifiable(_snapshot.activities);
   List<ActivityCompletion> get completions =>
       List.unmodifiable(_snapshot.completions);
+  List<ChronicleEntry> get chronicleEntries =>
+      List.unmodifiable(_snapshot.chronicleEntries);
   List<Achievement> get achievements => List.unmodifiable(_snapshot.achievements);
   List<AuraStyle> get auras => List.unmodifiable(_snapshot.auras);
   List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
@@ -233,11 +253,18 @@ class AppController extends ChangeNotifier {
 
   /// Calculates consecutive scheduled days with at least one logged entry.
   /// Unscheduled weekday rest days do not break a habit's streak.
+  /// Completions logged before [Activity.streakResetAt] are excluded while
+  /// preserving historical XP and [Activity.bestStreak].
   int streakDaysForActivity(String activityId) {
     final activity =
         _snapshot.activities.where((a) => a.id == activityId).firstOrNull;
+    final resetAt = activity?.streakResetAt;
     final dates = _snapshot.completions
-        .where((c) => c.activityId == activityId)
+        .where(
+          (c) =>
+              c.activityId == activityId &&
+              (resetAt == null || c.completedAt.isAfter(resetAt)),
+        )
         .map((c) => DateTime(c.completedAt.year, c.completedAt.month, c.completedAt.day))
         .toSet();
     if (dates.isEmpty) return 0;
@@ -271,8 +298,9 @@ class AppController extends ChangeNotifier {
     var best = 0;
     for (final activity in _snapshot.activities) {
       if (!activity.isHabit) continue;
-      final s = streakDaysForActivity(activity.id);
-      if (s > best) best = s;
+      final current = streakDaysForActivity(activity.id);
+      final candidate = math.max(activity.bestStreak, current);
+      if (candidate > best) best = candidate;
     }
     return best;
   }
@@ -637,9 +665,15 @@ class AppController extends ChangeNotifier {
     List<int>? scheduledWeekdays,
     int? reminderHour,
     int? reminderMinute,
+    PenaltyType penaltyType = PenaltyType.none,
+    int penaltyXp = 20,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
+      ProgressionConfig.minActivityXp,
+      ProgressionConfig.maxActivityXp,
+    );
+    final safePenaltyXp = penaltyXp.clamp(
       ProgressionConfig.minActivityXp,
       ProgressionConfig.maxActivityXp,
     );
@@ -666,6 +700,8 @@ class AppController extends ChangeNotifier {
           : Activity.allWeekdays,
       reminderHour: reminderHour,
       reminderMinute: reminderMinute,
+      penaltyType: penaltyType,
+      penaltyXp: safePenaltyXp,
       createdAt: now,
       updatedAt: now,
     );
@@ -702,9 +738,15 @@ class AppController extends ChangeNotifier {
     int? reminderHour,
     int? reminderMinute,
     bool clearReminder = false,
+    PenaltyType? penaltyType,
+    int? penaltyXp,
   }) async {
     final now = DateTime.now();
     final safeXp = xpReward.clamp(
+      ProgressionConfig.minActivityXp,
+      ProgressionConfig.maxActivityXp,
+    );
+    final safePenaltyXp = penaltyXp?.clamp(
       ProgressionConfig.minActivityXp,
       ProgressionConfig.maxActivityXp,
     );
@@ -732,6 +774,8 @@ class AppController extends ChangeNotifier {
         reminderHour: reminderHour,
         reminderMinute: reminderMinute,
         clearReminder: clearReminder,
+        penaltyType: penaltyType ?? activity.penaltyType,
+        penaltyXp: safePenaltyXp ?? activity.penaltyXp,
         updatedAt: now,
       );
     }).toList();
@@ -822,6 +866,11 @@ class AppController extends ChangeNotifier {
       }
     }
 
+    final wasFatigued = targetAttribute.isFatigued;
+    if (wasFatigued && xpToAward > 0) {
+      xpToAward = math.max(1, (xpToAward * 0.5).round());
+    }
+
     final awardResult = _progressionService.awardExperience(
       character: _snapshot.character,
       attribute: targetAttribute,
@@ -829,21 +878,9 @@ class AppController extends ChangeNotifier {
       timestamp: now,
     );
 
-    final updatedActivity = activity.copyWith(
-      status: activity.isTask ? ActivityStatus.completed : ActivityStatus.active,
-      completionCount: activity.completionCount + 1,
-      lastCompletedAt: now,
-      updatedAt: now,
-    );
-
-    final updatedActivities = List<Activity>.from(_snapshot.activities);
-    updatedActivities[index] = updatedActivity;
-
-    final updatedAttributes = _snapshot.attributes.map((attr) {
-      return attr.id == targetAttribute.id
-          ? awardResult.updatedAttribute
-          : attr;
-    }).toList();
+    final finalUpdatedAttribute = wasFatigued
+        ? awardResult.updatedAttribute.copyWith(isFatigued: false)
+        : awardResult.updatedAttribute;
 
     final completionRecord = ActivityCompletion(
       id: _generateId('cmp'),
@@ -859,6 +896,33 @@ class AppController extends ChangeNotifier {
 
     final updatedCompletions = [completionRecord, ..._snapshot.completions];
 
+    var nextBestStreak = activity.bestStreak;
+    if (activity.isHabit) {
+      final candidateStreak = _computeStreakForActivity(
+        activity: activity,
+        completions: updatedCompletions,
+        now: now,
+      );
+      if (candidateStreak > nextBestStreak) {
+        nextBestStreak = candidateStreak;
+      }
+    }
+
+    final updatedActivity = activity.copyWith(
+      status: activity.isTask ? ActivityStatus.completed : ActivityStatus.active,
+      completionCount: activity.completionCount + 1,
+      bestStreak: nextBestStreak,
+      lastCompletedAt: now,
+      updatedAt: now,
+    );
+
+    final updatedActivities = List<Activity>.from(_snapshot.activities);
+    updatedActivities[index] = updatedActivity;
+
+    final updatedAttributes = _snapshot.attributes.map((attr) {
+      return attr.id == targetAttribute.id ? finalUpdatedAttribute : attr;
+    }).toList();
+
     var nextSnapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: awardResult.updatedCharacter,
@@ -869,6 +933,31 @@ class AppController extends ChangeNotifier {
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
     nextSnapshot = milestoneCheck.snapshot;
+
+    final newLogs = <ChronicleEntry>[
+      ChronicleEntry(
+        id: _generateId('chr'),
+        type: ChronicleEventType.taskCompleted,
+        title: activity.title,
+        detail: partialProgressDetail ??
+            '+${awardResult.xpAwarded} XP · ${targetAttribute.name}${wasFatigued ? ' (Fatigue cleared)' : ''}',
+        timestamp: now,
+        attributeId: targetAttribute.id,
+        xpDelta: awardResult.xpAwarded,
+      ),
+      ..._chronicleEntriesForEvents(
+        awardResult: awardResult,
+        newAchievements: milestoneCheck.newAchievements,
+        timestamp: now,
+      ),
+    ];
+
+    nextSnapshot = nextSnapshot.copyWith(
+      chronicleEntries: _prependChronicle(
+        nextSnapshot.chronicleEntries,
+        newLogs,
+      ),
+    );
     _snapshot = nextSnapshot;
 
     await _persist();
@@ -881,14 +970,218 @@ class AppController extends ChangeNotifier {
       newlyUnlockedAuras: milestoneCheck.newAuras,
       fallbackNoticeTag: partialProgressDetail != null
           ? 'PROGRESS LOGGED'
-          : 'OBJECTIVE COMPLETED',
+          : (wasFatigued ? 'FATIGUE CLEARED' : 'OBJECTIVE COMPLETED'),
       fallbackNoticeMessage: partialProgressDetail != null
           ? 'Objective progress updated.'
-          : 'Objective completed.',
+          : (wasFatigued
+              ? 'Objective completed (50% Fatigue XP).'
+              : 'Objective completed.'),
       fallbackNoticeDetail: partialProgressDetail ??
           '+${awardResult.xpAwarded} XP · ${targetAttribute.name} & Character',
       accentColor: targetAttribute.color,
     );
+  }
+
+  /// Logs a manual slip / missed objective penalty according to the activity's
+  /// configured [PenaltyType] (or an explicit [overrideType]).
+  Future<PenaltyOutcome?> logActivityPenalty(
+    String activityId, {
+    PenaltyType? overrideType,
+    int? overrideXp,
+  }) async {
+    final index = _snapshot.activities.indexWhere((a) => a.id == activityId);
+    if (index == -1) return null;
+
+    final activity = _snapshot.activities[index];
+    final penaltyType = overrideType ?? activity.penaltyType;
+    if (penaltyType == PenaltyType.none) return null;
+
+    final now = DateTime.now();
+    final targetAttribute = attributeById(activity.attributeId);
+
+    switch (penaltyType) {
+      case PenaltyType.xpLoss:
+        final penaltyAmount = (overrideXp ?? activity.penaltyXp).clamp(
+          ProgressionConfig.minActivityXp,
+          ProgressionConfig.maxActivityXp,
+        );
+        final deduction = _progressionService.deductExperience(
+          character: _snapshot.character,
+          attribute: targetAttribute,
+          xpPenalty: penaltyAmount,
+          timestamp: now,
+        );
+
+        final updatedAttributes = _snapshot.attributes.map((attr) {
+          return attr.id == targetAttribute.id
+              ? deduction.updatedAttribute
+              : attr;
+        }).toList();
+
+        final logs = <ChronicleEntry>[
+          ChronicleEntry(
+            id: _generateId('chr'),
+            type: ChronicleEventType.penaltyLogged,
+            title: 'Penalty: ${activity.title}',
+            detail: '-${deduction.xpDeducted} XP · ${targetAttribute.name}',
+            timestamp: now,
+            attributeId: targetAttribute.id,
+            xpDelta: -deduction.xpDeducted,
+          ),
+        ];
+
+        if (deduction.didAttributeDeLevel) {
+          logs.add(
+            ChronicleEntry(
+              id: _generateId('chr'),
+              type: ChronicleEventType.levelDown,
+              title: '${targetAttribute.name} Level Decreased',
+              detail:
+                  'LV. ${deduction.attributePreviousLevel} → LV. ${deduction.attributeNewLevel}',
+              timestamp: now,
+              attributeId: targetAttribute.id,
+            ),
+          );
+        }
+
+        if (deduction.didCharacterDeLevel) {
+          logs.add(
+            ChronicleEntry(
+              id: _generateId('chr'),
+              type: ChronicleEventType.levelDown,
+              title: '${_snapshot.character.name} Level Decreased',
+              detail: deduction.didRankDrop
+                  ? 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel} (${deduction.previousRankCode} → ${deduction.newRankCode})'
+                  : 'LV. ${deduction.characterPreviousLevel} → LV. ${deduction.characterNewLevel}',
+              timestamp: now,
+            ),
+          );
+        }
+
+        _snapshot = _snapshot.copyWith(
+          lastModifiedAt: now,
+          character: deduction.updatedCharacter,
+          attributes: updatedAttributes,
+          chronicleEntries: _prependChronicle(
+            _snapshot.chronicleEntries,
+            logs,
+          ),
+        );
+        await _persist();
+
+        final didDeLevel =
+            deduction.didAttributeDeLevel || deduction.didCharacterDeLevel;
+        final summary = didDeLevel
+            ? '-${deduction.xpDeducted} XP · Level dropped (${targetAttribute.name} LV. ${deduction.attributeNewLevel})'
+            : '-${deduction.xpDeducted} XP deducted from ${targetAttribute.name}';
+
+        _pushNotice(
+          tag: didDeLevel ? 'LEVEL DECREASED' : 'PENALTY LOGGED',
+          message: activity.title,
+          detail: summary,
+          accentColor: AppColors.danger,
+        );
+
+        return PenaltyOutcome(
+          attributeId: targetAttribute.id,
+          penaltyType: PenaltyType.xpLoss,
+          summary: summary,
+          xpDeducted: deduction.xpDeducted,
+          didDeLevel: didDeLevel,
+        );
+
+      case PenaltyType.attributeFatigue:
+        final updatedAttributes = _snapshot.attributes.map((attr) {
+          if (attr.id != targetAttribute.id) return attr;
+          return attr.copyWith(isFatigued: true, updatedAt: now);
+        }).toList();
+
+        final log = ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.penaltyLogged,
+          title: 'Fatigue Debuff: ${activity.title}',
+          detail:
+              '${targetAttribute.name} dimmed (-50% XP until next completion)',
+          timestamp: now,
+          attributeId: targetAttribute.id,
+        );
+
+        _snapshot = _snapshot.copyWith(
+          lastModifiedAt: now,
+          attributes: updatedAttributes,
+          chronicleEntries: _prependChronicle(
+            _snapshot.chronicleEntries,
+            [log],
+          ),
+        );
+        await _persist();
+
+        final summary =
+            '${targetAttribute.name} fatigued (-50% XP on next completion)';
+        _pushNotice(
+          tag: 'ATTRIBUTE FATIGUED',
+          message: activity.title,
+          detail: summary,
+          accentColor: AppColors.danger,
+        );
+
+        return PenaltyOutcome(
+          attributeId: targetAttribute.id,
+          penaltyType: PenaltyType.attributeFatigue,
+          summary: summary,
+        );
+
+      case PenaltyType.streakReset:
+        final currentStreak = streakDaysForActivity(activity.id);
+        final savedBest = math.max(activity.bestStreak, currentStreak);
+        final updatedActivity = activity.copyWith(
+          bestStreak: savedBest,
+          streakResetAt: now,
+          updatedAt: now,
+        );
+        final updatedActivities = List<Activity>.from(_snapshot.activities);
+        updatedActivities[index] = updatedActivity;
+
+        final log = ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.penaltyLogged,
+          title: 'Streak Reset: ${activity.title}',
+          detail: savedBest > 0
+              ? 'Current streak reset to 0 (Best record: ${savedBest}d saved)'
+              : 'Current streak reset to 0',
+          timestamp: now,
+          attributeId: targetAttribute.id,
+        );
+
+        _snapshot = _snapshot.copyWith(
+          lastModifiedAt: now,
+          activities: updatedActivities,
+          chronicleEntries: _prependChronicle(
+            _snapshot.chronicleEntries,
+            [log],
+          ),
+        );
+        await _persist();
+
+        final summary = savedBest > 0
+            ? 'Streak reset to 0 · Best ${savedBest}d preserved'
+            : 'Streak reset to 0';
+        _pushNotice(
+          tag: 'STREAK RESET',
+          message: activity.title,
+          detail: summary,
+          accentColor: AppColors.danger,
+        );
+
+        return PenaltyOutcome(
+          attributeId: targetAttribute.id,
+          penaltyType: PenaltyType.streakReset,
+          summary: summary,
+        );
+
+      case PenaltyType.none:
+        return null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -941,7 +1234,27 @@ class AppController extends ChangeNotifier {
     );
 
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
-    nextSnapshot = milestoneCheck.snapshot;
+    nextSnapshot = milestoneCheck.snapshot.copyWith(
+      chronicleEntries: _prependChronicle(
+        milestoneCheck.snapshot.chronicleEntries,
+        [
+          ChronicleEntry(
+            id: _generateId('chr'),
+            type: ChronicleEventType.taskCompleted,
+            title: 'Daily Directive: ${item.title}',
+            detail: '+${item.rewardXp} XP · ${targetAttribute.name}',
+            timestamp: now,
+            attributeId: targetAttribute.id,
+            xpDelta: item.rewardXp,
+          ),
+          ..._chronicleEntriesForEvents(
+            awardResult: awardResult,
+            newAchievements: milestoneCheck.newAchievements,
+            timestamp: now,
+          ),
+        ],
+      ),
+    );
     _snapshot = nextSnapshot;
 
     await _persist();
@@ -1109,29 +1422,13 @@ class AppController extends ChangeNotifier {
     var bestStreak = 0;
     for (final act in input.activities) {
       if (!act.isHabit) continue;
-      final dates = input.completions
-          .where((c) => c.activityId == act.id)
-          .map((c) => DateTime(c.completedAt.year, c.completedAt.month, c.completedAt.day))
-          .toSet();
-      if (dates.isEmpty) continue;
-      var cursor = DateTime(now.year, now.month, now.day);
-      if (!dates.contains(cursor)) {
-        cursor = cursor.subtract(const Duration(days: 1));
-      }
-      var streak = 0;
-      var guard = 0;
-      while (guard < 366) {
-        guard += 1;
-        if (dates.contains(cursor)) {
-          streak += 1;
-          cursor = cursor.subtract(const Duration(days: 1));
-        } else if (!act.isScheduledForDate(cursor)) {
-          cursor = cursor.subtract(const Duration(days: 1));
-        } else {
-          break;
-        }
-      }
-      if (streak > bestStreak) bestStreak = streak;
+      final current = _computeStreakForActivity(
+        activity: act,
+        completions: input.completions,
+        now: now,
+      );
+      final candidate = math.max(act.bestStreak, current);
+      if (candidate > bestStreak) bestStreak = candidate;
     }
 
     final achEval = _progressionService.evaluateAchievements(
@@ -1265,6 +1562,96 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       _errorMessage = 'Unable to save changes locally.';
     }
+  }
+
+  int _computeStreakForActivity({
+    required Activity activity,
+    required List<ActivityCompletion> completions,
+    required DateTime now,
+  }) {
+    final resetAt = activity.streakResetAt;
+    final dates = completions
+        .where(
+          (c) =>
+              c.activityId == activity.id &&
+              (resetAt == null || c.completedAt.isAfter(resetAt)),
+        )
+        .map(
+          (c) => DateTime(
+            c.completedAt.year,
+            c.completedAt.month,
+            c.completedAt.day,
+          ),
+        )
+        .toSet();
+    if (dates.isEmpty) return 0;
+
+    var cursor = DateTime(now.year, now.month, now.day);
+    if (!dates.contains(cursor)) {
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+
+    var streak = 0;
+    var guard = 0;
+    while (guard < 366) {
+      guard += 1;
+      if (dates.contains(cursor)) {
+        streak += 1;
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else if (!activity.isScheduledForDate(cursor)) {
+        cursor = cursor.subtract(const Duration(days: 1));
+      } else {
+        break;
+      }
+    }
+    return streak;
+  }
+
+  List<ChronicleEntry> _chronicleEntriesForEvents({
+    required ProgressionAwardResult awardResult,
+    required List<Achievement> newAchievements,
+    required DateTime timestamp,
+  }) {
+    final entries = <ChronicleEntry>[];
+    for (final evt in awardResult.levelUpEvents) {
+      entries.add(
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.levelUp,
+          title: evt.targetType == LevelUpTargetType.character
+              ? '${evt.targetName} Reached LV. ${evt.newLevel}'
+              : '${evt.targetName} Leveled Up',
+          detail: 'LV. ${evt.previousLevel} → LV. ${evt.newLevel}',
+          timestamp: timestamp,
+          attributeId: evt.attributeId,
+        ),
+      );
+    }
+    for (final ach in newAchievements) {
+      entries.add(
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.achievementUnlocked,
+          title: 'Unlocked: ${ach.title}',
+          detail: ach.rewardTitle.isNotEmpty
+              ? 'Title "${ach.rewardTitle}" acquired'
+              : ach.description,
+          timestamp: timestamp,
+        ),
+      );
+    }
+    return entries;
+  }
+
+  List<ChronicleEntry> _prependChronicle(
+    List<ChronicleEntry> existing,
+    List<ChronicleEntry> additions,
+  ) {
+    final merged = [...additions, ...existing];
+    if (merged.length > 150) {
+      return merged.sublist(0, 150);
+    }
+    return merged;
   }
 
   bool _isSameDay(DateTime a, DateTime b) {

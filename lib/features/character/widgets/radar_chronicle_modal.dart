@@ -2,16 +2,19 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/attribute_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/widgets/glow_progress_bar.dart';
+import '../../../data/models/chronicle_entry.dart';
 import '../../../state/app_scope.dart';
 import 'attribute_radar_card.dart';
 import 'system_chronicle_sheet.dart';
 
-/// Clean floating modal overlay toggled from the Top-Right Radar icon button,
-/// switching seamlessly between the 5-Attribute Radar Chart and System Chronicle.
+/// Clean translucent Status Radar & Chronicle modal opened by tapping the
+/// central anatomical character model.
+///
+/// Main tab displays the 5-Attribute Radar Chart alongside the timestamped
+/// System Chronicle activity log (level-ups, level-downs, unlocked titles /
+/// achievements, completed tasks, and logged penalties).
 class RadarChronicleModal extends StatefulWidget {
   const RadarChronicleModal({
     super.key,
@@ -33,19 +36,44 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
     _tabIndex = widget.initialTab;
   }
 
+  String _formatTimestamp(DateTime dt) {
+    final now = DateTime.now();
+    final isToday =
+        dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    final yesterday = now.subtract(const Duration(days: 1));
+    final isYesterday = dt.year == yesterday.year &&
+        dt.month == yesterday.month &&
+        dt.day == yesterday.day;
+
+    final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final m = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    final timeStr = '$h:$m $period';
+
+    if (isToday) return 'Today · $timeStr';
+    if (isYesterday) return 'Yesterday · $timeStr';
+
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${months[dt.month - 1]} ${dt.day} · $timeStr';
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final auraColor = controller.activeAuraColor;
     final attributes = controller.attributes;
     final progression = controller.progression;
+    final chronicle = controller.chronicleEntries;
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 28),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.82,
+          maxHeight: MediaQuery.of(context).size.height * 0.84,
           maxWidth: 460,
         ),
         child: ClipRRect(
@@ -54,7 +82,7 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
             filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
             child: Container(
               decoration: BoxDecoration(
-                color: AppColors.backgroundElevated.withValues(alpha: 0.92),
+                color: AppColors.backgroundElevated.withValues(alpha: 0.90),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
                   color: auraColor.withValues(alpha: 0.55),
@@ -87,14 +115,14 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
                             child: Row(
                               children: [
                                 _SwitchTab(
-                                  label: 'Radar',
+                                  label: 'Radar & Log',
                                   icon: Icons.radar_rounded,
                                   selected: _tabIndex == 0,
                                   accentColor: auraColor,
                                   onTap: () => setState(() => _tabIndex = 0),
                                 ),
                                 _SwitchTab(
-                                  label: 'Chronicle',
+                                  label: 'Analytics',
                                   icon: Icons.bar_chart_rounded,
                                   selected: _tabIndex == 1,
                                   accentColor: auraColor,
@@ -127,81 +155,107 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
                       child: _tabIndex == 0
                           ? Column(
                               mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // 5-Attribute Radar Chart
                                 AttributeRadarCard(
                                   attributes: attributes,
                                   progression: progression,
                                   auraColor: auraColor,
                                 ),
-                                const SizedBox(height: 12),
-                                for (final attr in attributes) ...[
+
+                                const SizedBox(height: 16),
+
+                                // System Chronicle / Activity Log Header
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.history_rounded,
+                                      size: 15,
+                                      color: auraColor,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Expanded(
+                                      child: Text(
+                                        'SYSTEM CHRONICLE',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.systemTag.copyWith(
+                                          fontSize: 10.5,
+                                          color: auraColor,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${chronicle.length} EVENTS',
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 9.5,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+
+                                if (chronicle.isEmpty)
                                   Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceRpg
+                                          .withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(13),
+                                      border: Border.all(
+                                        color: AppColors.borderSubtle,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'No events logged yet. Complete objectives, level up, or log penalties to populate your Chronicle.',
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.bodySmall,
+                                    ),
+                                  )
+                                else
+                                  Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
-                                      vertical: 9,
+                                      vertical: 6,
                                     ),
                                     decoration: BoxDecoration(
                                       color: AppColors.surfaceRpg
                                           .withValues(alpha: 0.85),
-                                      borderRadius: BorderRadius.circular(12),
+                                      borderRadius: BorderRadius.circular(14),
                                       border: Border.all(
-                                        color: attr.color.withValues(alpha: 0.3),
+                                        color: AppColors.borderSubtle,
                                       ),
                                     ),
-                                    child: Row(
+                                    child: Column(
                                       children: [
-                                        Icon(
-                                          AttributeIcons.resolve(attr.iconKey),
-                                          size: 18,
-                                          color: attr.color,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      attr.name,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: AppTypography
-                                                          .titleSmall,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    'LV. ${attr.level}',
-                                                    style: AppTypography
-                                                        .statValue
-                                                        .copyWith(
-                                                      color: attr.color,
-                                                      fontSize: 11.5,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 5),
-                                              GlowProgressBar(
-                                                progress: progression
-                                                    .attributeProgressRatio(
-                                                  attr,
-                                                ),
-                                                color: attr.color,
-                                                height: 4.5,
-                                                showGlow: false,
-                                              ),
-                                            ],
+                                        for (var i = 0;
+                                            i < chronicle.take(20).length;
+                                            i++) ...[
+                                          _ChronicleEventRow(
+                                            entry: chronicle[i],
+                                            timestampLabel: _formatTimestamp(
+                                              chronicle[i].timestamp,
+                                            ),
+                                            attributeColor: chronicle[i]
+                                                        .attributeId !=
+                                                    null
+                                                ? controller
+                                                    .attributeById(
+                                                      chronicle[i].attributeId!,
+                                                    )
+                                                    .color
+                                                : auraColor,
                                           ),
-                                        ),
+                                          if (i <
+                                              chronicle.take(20).length - 1)
+                                            const Divider(height: 1),
+                                        ],
                                       ],
                                     ),
                                   ),
-                                ],
                               ],
                             )
                           : const SystemChronicleContent(),
@@ -212,6 +266,114 @@ class _RadarChronicleModalState extends State<RadarChronicleModal> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ChronicleEventRow extends StatelessWidget {
+  const _ChronicleEventRow({
+    required this.entry,
+    required this.timestampLabel,
+    required this.attributeColor,
+  });
+
+  final ChronicleEntry entry;
+  final String timestampLabel;
+  final Color attributeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final (IconData icon, Color tint) = switch (entry.type) {
+      ChronicleEventType.taskCompleted => (
+          Icons.check_circle_outline_rounded,
+          attributeColor,
+        ),
+      ChronicleEventType.levelUp => (
+          Icons.arrow_circle_up_rounded,
+          AppColors.cyan,
+        ),
+      ChronicleEventType.levelDown => (
+          Icons.arrow_circle_down_rounded,
+          AppColors.danger,
+        ),
+      ChronicleEventType.achievementUnlocked => (
+          Icons.emoji_events_rounded,
+          AppColors.warning,
+        ),
+      ChronicleEventType.penaltyLogged => (
+          Icons.warning_amber_rounded,
+          AppColors.danger,
+        ),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            margin: const EdgeInsets.only(top: 1),
+            decoration: BoxDecoration(
+              color: tint.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: tint.withValues(alpha: 0.4)),
+            ),
+            child: Icon(icon, size: 15, color: tint),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.titleSmall.copyWith(
+                    fontSize: 12.5,
+                    color: entry.type == ChronicleEventType.levelDown ||
+                            entry.type == ChronicleEventType.penaltyLogged
+                        ? AppColors.danger
+                        : AppColors.textPrimary,
+                  ),
+                ),
+                if (entry.detail.isNotEmpty) ...[
+                  const SizedBox(height: 1),
+                  Text(
+                    entry.detail,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 10.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 2),
+                Text(
+                  timestampLabel,
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 9.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (entry.xpDelta != 0) ...[
+            const SizedBox(width: 6),
+            Text(
+              entry.xpDelta > 0 ? '+${entry.xpDelta} XP' : '${entry.xpDelta} XP',
+              style: AppTypography.statValue.copyWith(
+                fontSize: 11,
+                color: entry.xpDelta > 0 ? AppColors.cyan : AppColors.danger,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

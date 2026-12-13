@@ -20,6 +20,7 @@ class CharacterAttribute {
     required this.currentXp,
     required this.totalXp,
     required this.sortOrder,
+    this.isFatigued = false,
     required this.updatedAt,
   });
 
@@ -33,6 +34,10 @@ class CharacterAttribute {
   final int currentXp;
   final int totalXp;
   final int sortOrder;
+
+  /// Active Fatigue debuff from a logged manual penalty: dims anatomical glow
+  /// and halves XP earned until the next completion on this attribute.
+  final bool isFatigued;
   final DateTime updatedAt;
 
   Color get color => Color(colorHex);
@@ -134,6 +139,7 @@ class CharacterAttribute {
     int? currentXp,
     int? totalXp,
     int? sortOrder,
+    bool? isFatigued,
     DateTime? updatedAt,
   }) {
     return CharacterAttribute(
@@ -147,6 +153,7 @@ class CharacterAttribute {
       currentXp: currentXp ?? this.currentXp,
       totalXp: totalXp ?? this.totalXp,
       sortOrder: sortOrder ?? this.sortOrder,
+      isFatigued: isFatigued ?? this.isFatigued,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -163,6 +170,7 @@ class CharacterAttribute {
       'currentXp': currentXp,
       'totalXp': totalXp,
       'sortOrder': sortOrder,
+      'isFatigued': isFatigued,
       'updatedAt': updatedAt.toIso8601String(),
     };
   }
@@ -180,6 +188,7 @@ class CharacterAttribute {
       currentXp: (json['currentXp'] as num?)?.toInt() ?? 0,
       totalXp: (json['totalXp'] as num?)?.toInt() ?? 0,
       sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
+      isFatigued: json['isFatigued'] as bool? ?? false,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
     );
   }

@@ -30,11 +30,13 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _xpController;
+  late final TextEditingController _penaltyXpController;
   late final TextEditingController _targetCountController;
   late final TextEditingController _unitLabelController;
 
   late ActivityType _selectedType;
   late TrackingMode _selectedTrackingMode;
+  late PenaltyType _selectedPenaltyType;
   DateTime? _selectedDueDate;
   late Set<int> _selectedWeekdays;
   TimeOfDay? _selectedReminderTime;
@@ -54,9 +56,13 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _xpController = TextEditingController(
       text: '${existing?.xpReward ?? ProgressionConfig.defaultActivityXp}',
     );
+    _penaltyXpController = TextEditingController(
+      text: '${existing?.penaltyXp ?? ProgressionConfig.defaultActivityXp}',
+    );
     _selectedType = existing?.type ?? ActivityType.habit;
     _selectedTrackingMode = existing?.trackingRule.mode ??
         TrackingRule.defaultFor(_selectedType).mode;
+    _selectedPenaltyType = existing?.penaltyType ?? PenaltyType.none;
     _selectedDueDate = existing?.dueDate;
     _selectedWeekdays = Set<int>.from(
       existing?.scheduledWeekdays ?? Activity.allWeekdays,
@@ -86,6 +92,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
       final hasExtraFields = existing.description.isNotEmpty ||
           existing.dueDate != null ||
           existing.hasReminder ||
+          existing.hasPenalty ||
           !ProgressionConfig.xpQuickPresets.contains(existing.xpReward);
       _showAdvanced = hasCustomRule || hasExtraFields;
     }
@@ -108,6 +115,7 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     _titleController.dispose();
     _descriptionController.dispose();
     _xpController.dispose();
+    _penaltyXpController.dispose();
     _targetCountController.dispose();
     _unitLabelController.dispose();
     super.dispose();
@@ -162,6 +170,9 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
     if (_selectedReminderTime != null) {
       parts.add(_selectedReminderTime!.format(context));
     }
+    if (_selectedPenaltyType != PenaltyType.none) {
+      parts.add(_selectedPenaltyType.shortLabel);
+    }
     return parts.join(' · ');
   }
 
@@ -199,6 +210,9 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
 
     final sortedDays = _selectedWeekdays.toList()..sort();
 
+    final penaltyXp = int.tryParse(_penaltyXpController.text.trim()) ??
+        ProgressionConfig.defaultActivityXp;
+
     if (_isEditing) {
       await controller.updateActivity(
         activityId: widget.existingActivity!.id,
@@ -214,6 +228,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         reminderHour: _selectedReminderTime?.hour,
         reminderMinute: _selectedReminderTime?.minute,
         clearReminder: _selectedReminderTime == null,
+        penaltyType: _selectedPenaltyType,
+        penaltyXp: penaltyXp,
       );
     } else {
       await controller.createActivity(
@@ -227,6 +243,8 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
         scheduledWeekdays: sortedDays,
         reminderHour: _selectedReminderTime?.hour,
         reminderMinute: _selectedReminderTime?.minute,
+        penaltyType: _selectedPenaltyType,
+        penaltyXp: penaltyXp,
       );
     }
 
@@ -948,6 +966,88 @@ class _ActivityFormSheetState extends State<ActivityFormSheet> {
                                     ],
                                   ),
                                 ),
+
+                                const SizedBox(height: 16),
+
+                                // Optional Manual Penalty Rule
+                                Text(
+                                  'MANUAL SLIP PENALTY (OPTIONAL)',
+                                  style: AppTypography.caption.copyWith(
+                                    letterSpacing: 1.1,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Trigger manually via the − button if you slip or miss this objective.',
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 10.5,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 7,
+                                  runSpacing: 7,
+                                  children: PenaltyType.values.map((pType) {
+                                    final selected =
+                                        _selectedPenaltyType == pType;
+                                    final activeColor = pType == PenaltyType.none
+                                        ? AppColors.cyan
+                                        : AppColors.danger;
+                                    return ChoiceChip(
+                                      label: Text(pType.label),
+                                      selected: selected,
+                                      onSelected: (_) => setState(
+                                        () => _selectedPenaltyType = pType,
+                                      ),
+                                      backgroundColor: AppColors.surfaceInput,
+                                      selectedColor:
+                                          activeColor.withValues(alpha: 0.2),
+                                      side: BorderSide(
+                                        color: selected
+                                            ? activeColor
+                                            : AppColors.borderSubtle,
+                                      ),
+                                      labelStyle: AppTypography.caption.copyWith(
+                                        color: selected
+                                            ? AppColors.textPrimary
+                                            : AppColors.textSecondary,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                                if (_selectedPenaltyType ==
+                                    PenaltyType.xpLoss) ...[
+                                  const SizedBox(height: 10),
+                                  TextFormField(
+                                    controller: _penaltyXpController,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'Penalty XP Loss (allows de-leveling)',
+                                      suffixText: 'XP',
+                                    ),
+                                    validator: (val) {
+                                      if (_selectedPenaltyType !=
+                                          PenaltyType.xpLoss) {
+                                        return null;
+                                      }
+                                      final parsed =
+                                          int.tryParse(val?.trim() ?? '');
+                                      if (parsed == null || parsed < 1) {
+                                        return 'Enter at least 1 XP.';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                ],
                               ],
                             ),
                           ),

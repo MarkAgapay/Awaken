@@ -27,6 +27,7 @@ class AttributeTaskOverlay extends StatefulWidget {
     required this.onQuickCreateTask,
     required this.onCustomizeAttribute,
     required this.onCompleteActivity,
+    required this.onLogPenalty,
     required this.onLogQuantity,
     required this.onEditActivity,
     required this.onDeleteActivity,
@@ -42,6 +43,7 @@ class AttributeTaskOverlay extends StatefulWidget {
   final VoidCallback onQuickCreateTask;
   final VoidCallback onCustomizeAttribute;
   final Future<void> Function(Activity activity) onCompleteActivity;
+  final Future<void> Function(Activity activity) onLogPenalty;
   final ValueChanged<Activity> onLogQuantity;
   final ValueChanged<Activity> onEditActivity;
   final ValueChanged<Activity> onDeleteActivity;
@@ -183,12 +185,19 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${attr.currentXp} / $xpToNext XP',
+                          attr.isFatigued
+                              ? '${attr.currentXp} / $xpToNext XP · FATIGUED (-50%)'
+                              : '${attr.currentXp} / $xpToNext XP',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.caption.copyWith(
                             fontSize: 9.5,
-                            color: AppColors.textSecondary,
+                            color: attr.isFatigued
+                                ? AppColors.danger
+                                : AppColors.textSecondary,
+                            fontWeight: attr.isFatigued
+                                ? FontWeight.w700
+                                : FontWeight.w400,
                           ),
                         ),
                       ],
@@ -367,6 +376,35 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                               fontSize: 12,
                                             ),
                                           ),
+                                          if (attr.isFatigued) ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 5,
+                                                vertical: 1.5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.danger
+                                                    .withValues(alpha: 0.16),
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                                border: Border.all(
+                                                  color: AppColors.danger
+                                                      .withValues(alpha: 0.55),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                'FATIGUED',
+                                                style: AppTypography.caption
+                                                    .copyWith(
+                                                  fontSize: 8.8,
+                                                  color: AppColors.danger,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ],
                                       ),
                                       const SizedBox(height: 4),
@@ -488,6 +526,8 @@ class _AttributeTaskOverlayState extends State<AttributeTaskOverlay> {
                                           .isDailyOnceCompletedToday(activity),
                                       onComplete: () =>
                                           widget.onCompleteActivity(activity),
+                                      onLogPenalty: () =>
+                                          widget.onLogPenalty(activity),
                                       onLogQuantity: () =>
                                           widget.onLogQuantity(activity),
                                       onEdit: () =>
@@ -620,6 +660,7 @@ class _DrawerTaskTile extends StatelessWidget {
     required this.streakDays,
     required this.isDoneTodayOnce,
     required this.onComplete,
+    this.onLogPenalty,
     required this.onLogQuantity,
     required this.onEdit,
     required this.onDelete,
@@ -634,6 +675,7 @@ class _DrawerTaskTile extends StatelessWidget {
   final int streakDays;
   final bool isDoneTodayOnce;
   final Future<void> Function() onComplete;
+  final Future<void> Function()? onLogPenalty;
   final VoidCallback onLogQuantity;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -814,11 +856,57 @@ class _DrawerTaskTile extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                        if (!isCompletedTask && activity.hasPenalty)
+                          Text(
+                            activity.penaltyType == PenaltyType.xpLoss
+                                ? '· -${activity.penaltyXp} XP slip'
+                                : '· ${activity.penaltyType.shortLabel}',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 9.8,
+                              color: AppColors.danger.withValues(alpha: 0.85),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                       ],
                     ),
                   ],
                 ),
               ),
+
+              // Subtle '-' (Log Slip / Penalty) button for tasks with penalties enabled
+              if (!isCompletedTask &&
+                  activity.hasPenalty &&
+                  onLogPenalty != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: Material(
+                    color: AppColors.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      key: ValueKey('task_penalty_${activity.id}'),
+                      onTap: () => onLogPenalty!(),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Tooltip(
+                        message: 'Log Slip (${activity.penaltyType.shortLabel})',
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.danger.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.remove_rounded,
+                            size: 15,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
 
               // Quick Focus Chamber button
               if (!isLockedDone && onStartFocus != null)
@@ -835,7 +923,7 @@ class _DrawerTaskTile extends StatelessWidget {
                   ),
                 ),
 
-              // Overflow menu (Focus, Edit, Reopen, Delete)
+              // Overflow menu (Focus, Log Slip / Penalty, Edit, Reopen, Delete)
               PopupMenuButton<String>(
                 icon: const Icon(
                   Icons.more_vert_rounded,
@@ -846,6 +934,7 @@ class _DrawerTaskTile extends StatelessWidget {
                 color: AppColors.surfaceCleanElevated,
                 onSelected: (value) {
                   if (value == 'focus') onStartFocus?.call();
+                  if (value == 'penalty') onLogPenalty?.call();
                   if (value == 'edit') onEdit();
                   if (value == 'reopen') onReopen?.call();
                   if (value == 'delete') onDelete();
@@ -863,6 +952,25 @@ class _DrawerTaskTile extends StatelessWidget {
                           ),
                           SizedBox(width: 10),
                           Text('Focus Chamber'),
+                        ],
+                      ),
+                    ),
+                  if (!isCompletedTask && onLogPenalty != null)
+                    PopupMenuItem(
+                      value: 'penalty',
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.remove_circle_outline_rounded,
+                            size: 17,
+                            color: AppColors.danger,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            activity.hasPenalty
+                                ? 'Log Slip (${activity.penaltyType.shortLabel})'
+                                : 'Log Slip / Penalty',
+                          ),
                         ],
                       ),
                     ),

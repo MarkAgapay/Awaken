@@ -11,6 +11,30 @@ enum ActivityStatus {
   cancelled,
 }
 
+/// Optional manual penalty triggered when the player explicitly logs a slip/miss.
+enum PenaltyType {
+  none,
+  xpLoss,
+  attributeFatigue,
+  streakReset,
+}
+
+extension PenaltyTypeDisplay on PenaltyType {
+  String get label => switch (this) {
+        PenaltyType.none => 'None / Leave It',
+        PenaltyType.xpLoss => 'Attribute XP Loss',
+        PenaltyType.attributeFatigue => 'Attribute Fatigue',
+        PenaltyType.streakReset => 'Streak Reset',
+      };
+
+  String get shortLabel => switch (this) {
+        PenaltyType.none => 'No Penalty',
+        PenaltyType.xpLoss => 'XP Loss',
+        PenaltyType.attributeFatigue => 'Fatigue Debuff',
+        PenaltyType.streakReset => 'Streak Reset',
+      };
+}
+
 /// Extensible tracking behavior supporting once-daily, multi-completion,
 /// quantity-based, and one-time completion rules.
 enum TrackingMode {
@@ -94,6 +118,10 @@ class Activity {
     this.scheduledWeekdays = allWeekdays,
     this.reminderHour,
     this.reminderMinute,
+    this.penaltyType = PenaltyType.none,
+    this.penaltyXp = 20,
+    this.bestStreak = 0,
+    this.streakResetAt,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -120,8 +148,21 @@ class Activity {
   final int? reminderHour;
   final int? reminderMinute;
 
+  /// Optional manual penalty configuration (defaults to [PenaltyType.none]).
+  final PenaltyType penaltyType;
+  final int penaltyXp;
+
+  /// Preserved highest streak record (retained even if current streak is reset).
+  final int bestStreak;
+
+  /// Timestamp of the last manual streak reset; completions prior to this date
+  /// are excluded from the active streak count while keeping completion history.
+  final DateTime? streakResetAt;
+
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  bool get hasPenalty => penaltyType != PenaltyType.none;
 
   bool get isCompleted => status == ActivityStatus.completed;
   bool get isHabit => type == ActivityType.habit;
@@ -186,6 +227,10 @@ class Activity {
     int? reminderHour,
     int? reminderMinute,
     bool clearReminder = false,
+    PenaltyType? penaltyType,
+    int? penaltyXp,
+    int? bestStreak,
+    DateTime? streakResetAt,
     DateTime? updatedAt,
   }) {
     return Activity(
@@ -204,6 +249,10 @@ class Activity {
       reminderHour: clearReminder ? null : (reminderHour ?? this.reminderHour),
       reminderMinute:
           clearReminder ? null : (reminderMinute ?? this.reminderMinute),
+      penaltyType: penaltyType ?? this.penaltyType,
+      penaltyXp: penaltyXp ?? this.penaltyXp,
+      bestStreak: bestStreak ?? this.bestStreak,
+      streakResetAt: streakResetAt ?? this.streakResetAt,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -225,6 +274,10 @@ class Activity {
       'scheduledWeekdays': scheduledWeekdays,
       'reminderHour': reminderHour,
       'reminderMinute': reminderMinute,
+      'penaltyType': penaltyType.name,
+      'penaltyXp': penaltyXp,
+      'bestStreak': bestStreak,
+      'streakResetAt': streakResetAt?.toIso8601String(),
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -239,6 +292,10 @@ class Activity {
     final status = ActivityStatus.values.firstWhere(
       (s) => s.name == json['status'],
       orElse: () => ActivityStatus.active,
+    );
+    final penaltyType = PenaltyType.values.firstWhere(
+      (p) => p.name == json['penaltyType'],
+      orElse: () => PenaltyType.none,
     );
 
     final rawDays = (json['scheduledWeekdays'] as List<dynamic>?)
@@ -270,6 +327,12 @@ class Activity {
       scheduledWeekdays: rawDays.isEmpty ? allWeekdays : rawDays,
       reminderHour: (json['reminderHour'] as num?)?.toInt(),
       reminderMinute: (json['reminderMinute'] as num?)?.toInt(),
+      penaltyType: penaltyType,
+      penaltyXp: (json['penaltyXp'] as num?)?.toInt() ?? 20,
+      bestStreak: (json['bestStreak'] as num?)?.toInt() ?? 0,
+      streakResetAt: json['streakResetAt'] != null
+          ? DateTime.tryParse(json['streakResetAt'] as String)
+          : null,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
     );
