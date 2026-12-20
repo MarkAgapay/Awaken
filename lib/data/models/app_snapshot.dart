@@ -6,6 +6,7 @@ import 'character_attribute.dart';
 import 'character_profile.dart';
 import 'chronicle_entry.dart';
 import 'daily_directive.dart';
+import 'environment_scene.dart';
 import 'honor_badge.dart';
 import 'system_settings.dart';
 
@@ -27,6 +28,7 @@ class AppSnapshot {
     this.chronicleEntries = const [],
     required this.achievements,
     required this.auras,
+    this.environments = const [],
     required this.honorBadges,
     required this.dailyDirective,
     required this.totalFocusMinutes,
@@ -36,7 +38,7 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 10;
+  static const int currentSchemaVersion = 11;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -49,6 +51,7 @@ class AppSnapshot {
   final List<ChronicleEntry> chronicleEntries;
   final List<Achievement> achievements;
   final List<AuraStyle> auras;
+  final List<EnvironmentScene> environments;
   final List<HonorBadge> honorBadges;
   final DailyDirectiveState dailyDirective;
   final int totalFocusMinutes;
@@ -71,6 +74,7 @@ class AppSnapshot {
       chronicleEntries: const [],
       achievements: Achievement.defaults(),
       auras: AuraStyle.catalog(initialUnlockTime: timestamp),
+      environments: EnvironmentScene.catalog(initialUnlockTime: timestamp),
       honorBadges: HonorBadge.catalog(),
       dailyDirective: DailyDirectiveState.forDate(timestamp),
       totalFocusMinutes: 0,
@@ -92,6 +96,7 @@ class AppSnapshot {
     List<ChronicleEntry>? chronicleEntries,
     List<Achievement>? achievements,
     List<AuraStyle>? auras,
+    List<EnvironmentScene>? environments,
     List<HonorBadge>? honorBadges,
     DailyDirectiveState? dailyDirective,
     int? totalFocusMinutes,
@@ -112,6 +117,7 @@ class AppSnapshot {
       chronicleEntries: chronicleEntries ?? this.chronicleEntries,
       achievements: achievements ?? this.achievements,
       auras: auras ?? this.auras,
+      environments: environments ?? this.environments,
       honorBadges: honorBadges ?? this.honorBadges,
       dailyDirective: dailyDirective ?? this.dailyDirective,
       totalFocusMinutes: totalFocusMinutes ?? this.totalFocusMinutes,
@@ -136,6 +142,7 @@ class AppSnapshot {
       'chronicleEntries': chronicleEntries.map((e) => e.toJson()).toList(),
       'achievements': achievements.map((e) => e.toJson()).toList(),
       'auras': auras.map((e) => e.toJson()).toList(),
+      'environments': environments.map((e) => e.toJson()).toList(),
       'honorBadges': honorBadges.map((e) => e.toJson()).toList(),
       'dailyDirective': dailyDirective.toJson(),
       'totalFocusMinutes': totalFocusMinutes,
@@ -237,6 +244,21 @@ class AppSnapshot {
       character = character.copyWith(activeAuraId: AuraStyle.defaultAuraId);
     }
 
+    final savedEnvironments = (json['environments'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(EnvironmentScene.fromJson)
+            .toList() ??
+        <EnvironmentScene>[];
+    final mergedEnvironments = _mergeEnvironments(savedEnvironments, now);
+
+    // Ensure activeEnvironmentId points to a valid catalog entry.
+    final validEnvIds = {for (final e in mergedEnvironments) e.id};
+    if (!validEnvIds.contains(character.activeEnvironmentId)) {
+      character = character.copyWith(
+        activeEnvironmentId: EnvironmentScene.defaultEnvironmentId,
+      );
+    }
+
     final savedBadges = (json['honorBadges'] as List<dynamic>?)
             ?.whereType<Map<String, dynamic>>()
             .map(HonorBadge.fromJson)
@@ -272,6 +294,7 @@ class AppSnapshot {
       chronicleEntries: chronicleEntries,
       achievements: mergedAchievements,
       auras: mergedAuras,
+      environments: mergedEnvironments,
       honorBadges: mergedBadges,
       dailyDirective: dailyDirective,
       totalFocusMinutes: (json['totalFocusMinutes'] as num?)?.toInt() ?? 0,
@@ -307,6 +330,20 @@ class AppSnapshot {
   static List<AuraStyle> _mergeAuras(List<AuraStyle> saved, DateTime now) {
     final savedMap = {for (final a in saved) a.id: a};
     return AuraStyle.catalog(initialUnlockTime: now).map((def) {
+      final existing = savedMap[def.id];
+      if (existing != null && existing.unlockedAt != null) {
+        return def.copyWith(unlockedAt: existing.unlockedAt);
+      }
+      return def;
+    }).toList();
+  }
+
+  static List<EnvironmentScene> _mergeEnvironments(
+    List<EnvironmentScene> saved,
+    DateTime now,
+  ) {
+    final savedMap = {for (final e in saved) e.id: e};
+    return EnvironmentScene.catalog(initialUnlockTime: now).map((def) {
       final existing = savedMap[def.id];
       if (existing != null && existing.unlockedAt != null) {
         return def.copyWith(unlockedAt: existing.unlockedAt);

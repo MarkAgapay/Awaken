@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/widgets/ambient_particles.dart';
 import '../../../core/widgets/glow_progress_bar.dart';
 import '../../../core/widgets/profile_avatar.dart';
 import '../../../data/models/activity.dart';
@@ -19,6 +18,7 @@ import 'widgets/attribute_footer_dock.dart';
 import 'widgets/attribute_task_overlay.dart';
 import 'widgets/customize_attribute_sheet.dart';
 import 'widgets/edit_character_dialog.dart';
+import 'widgets/environment_backdrop.dart';
 import 'widgets/log_slip_sheet.dart';
 import 'widgets/progression_hub_sheet.dart';
 import 'widgets/radar_chronicle_modal.dart';
@@ -258,6 +258,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final progression = controller.progression;
     final settings = controller.settings;
     final activeAura = controller.activeAura;
+    final activeEnvironment = controller.activeEnvironment;
     final auraColor = activeAura.accentColor;
     final claimableDaily = controller.claimableDailyDirectiveCount;
 
@@ -270,27 +271,29 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final rankLabel = progression.characterRankLabel(character);
     final charProgress = progression.characterProgressRatio(character);
 
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.rpgBackdropGradient,
-      ),
-      child: Column(
-        children: [
-          // Main Portrait Viewport (Top HUD + Centered Silhouette + Stage 1/2 Overlay)
-          Expanded(
-            child: Stack(
-              children: [
-                // Ambient Aura Particles
-                Positioned.fill(
-                  child: AmbientParticles(
-                    enabled: settings.visualEffectsEnabled &&
-                        !settings.reducedMotion,
-                    particleCount: 16,
-                    color: selectedAttribute?.color ?? auraColor,
-                  ),
-                ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Full-bleed Sanctuary Environment Backdrop + Scene-Matched Particles
+        Positioned.fill(
+          child: EnvironmentBackdrop(
+            key: const ValueKey('character_environment_backdrop'),
+            environment: activeEnvironment,
+            accentColor: selectedAttribute?.color ?? auraColor,
+            isAttributeSelected: selectedAttribute != null,
+            particlesEnabled:
+                settings.visualEffectsEnabled && !settings.reducedMotion,
+            reducedMotion: settings.reducedMotion,
+          ),
+        ),
 
-                // Center Stage: Full-height anatomical silhouette
+        Column(
+          children: [
+            // Main Portrait Viewport (Top HUD + Centered Silhouette + Stage 1/2 Overlay)
+            Expanded(
+              child: Stack(
+                children: [
+                  // Center Stage: Full-height anatomical silhouette
                 // - Empty background tap deselects attribute
                 // - Character tap opens Radar & Chronicle (or collapses expanded drawer first)
                 Positioned.fill(
@@ -517,7 +520,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
                             children: [
                               _HudIconButton(
                                 key: const ValueKey('hud_achievements_button'),
-                                tooltip: 'Achievements, Titles, Auras & Daily',
+                                tooltip:
+                                    'Achievements, Titles, Auras, Scenes & Daily',
                                 icon: Icons.emoji_events_outlined,
                                 accentColor: AppColors.warning,
                                 showNotificationDot: claimableDaily > 0,
@@ -611,6 +615,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
           ),
         ],
       ),
+      ],
     );
   }
 

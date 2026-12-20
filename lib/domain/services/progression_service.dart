@@ -6,6 +6,7 @@ import '../../data/models/achievement.dart';
 import '../../data/models/aura_style.dart';
 import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
+import '../../data/models/environment_scene.dart';
 import '../../data/models/honor_badge.dart';
 
 enum LevelUpTargetType {
@@ -484,6 +485,49 @@ class ProgressionService {
     }
 
     return (auras: updated, newlyUnlocked: newlyUnlocked);
+  }
+
+  /// Evaluates real progression state against purely cosmetic Environment scenes.
+  ({List<EnvironmentScene> environments, List<EnvironmentScene> newlyUnlocked})
+      evaluateEnvironments({
+    required List<EnvironmentScene> currentEnvironments,
+    required CharacterProfile character,
+    required List<CharacterAttribute> attributes,
+    DateTime? timestamp,
+  }) {
+    final now = timestamp ?? DateTime.now();
+    final newlyUnlocked = <EnvironmentScene>[];
+    final updated = <EnvironmentScene>[];
+
+    final levelByKey = {for (final a in attributes) a.key: a.level};
+    int attrLv(String key) => levelByKey[key] ?? 1;
+
+    for (final env in currentEnvironments) {
+      if (env.isUnlocked) {
+        updated.add(env);
+        continue;
+      }
+
+      final shouldUnlock = switch (env.id) {
+        'env_moonlit_waterfall' => attrLv('soul') >= 5,
+        'env_midnight_library' => attrLv('intelligence') >= 5,
+        'env_shadow_dojo' => attrLv('strength') >= 5,
+        'env_rainy_shrine' => attrLv('discipline') >= 5,
+        'env_hall_of_honors' => attrLv('achievement') >= 5,
+        'env_astral_spire' => character.level >= 12,
+        _ => env.isStarter,
+      };
+
+      if (shouldUnlock) {
+        final unlocked = env.copyWith(unlockedAt: now);
+        updated.add(unlocked);
+        newlyUnlocked.add(unlocked);
+      } else {
+        updated.add(env);
+      }
+    }
+
+    return (environments: updated, newlyUnlocked: newlyUnlocked);
   }
 
   /// Evaluates purely cosmetic Honor Badges based on real completions, levels,

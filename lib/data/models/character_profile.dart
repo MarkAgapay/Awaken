@@ -1,5 +1,6 @@
 import '../../core/constants/progression_config.dart';
 import 'aura_style.dart';
+import 'environment_scene.dart';
 
 /// Core player character identity and overall progression state.
 class CharacterProfile {
@@ -11,6 +12,7 @@ class CharacterProfile {
     required this.totalXp,
     required this.activeTitle,
     this.activeAuraId = AuraStyle.defaultAuraId,
+    this.activeEnvironmentId = EnvironmentScene.defaultEnvironmentId,
     this.profileImageBase64,
     required this.createdAt,
     required this.updatedAt,
@@ -23,6 +25,7 @@ class CharacterProfile {
   final int totalXp;
   final String activeTitle;
   final String activeAuraId;
+  final String activeEnvironmentId;
 
   /// Optional compressed custom profile picture encoded as Base64 so it
   /// persists offline across platforms and survives JSON backup/restore.
@@ -43,6 +46,7 @@ class CharacterProfile {
       totalXp: 0,
       activeTitle: 'The Awakened',
       activeAuraId: AuraStyle.defaultAuraId,
+      activeEnvironmentId: EnvironmentScene.defaultEnvironmentId,
       profileImageBase64: null,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -56,6 +60,7 @@ class CharacterProfile {
     int? totalXp,
     String? activeTitle,
     String? activeAuraId,
+    String? activeEnvironmentId,
     String? profileImageBase64,
     bool clearProfileImage = false,
     DateTime? updatedAt,
@@ -68,6 +73,7 @@ class CharacterProfile {
       totalXp: totalXp ?? this.totalXp,
       activeTitle: activeTitle ?? this.activeTitle,
       activeAuraId: activeAuraId ?? this.activeAuraId,
+      activeEnvironmentId: activeEnvironmentId ?? this.activeEnvironmentId,
       profileImageBase64: clearProfileImage
           ? null
           : (profileImageBase64 ?? this.profileImageBase64),
@@ -85,6 +91,7 @@ class CharacterProfile {
       'totalXp': totalXp,
       'activeTitle': activeTitle,
       'activeAuraId': activeAuraId,
+      'activeEnvironmentId': activeEnvironmentId,
       'profileImageBase64': profileImageBase64,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
@@ -102,6 +109,8 @@ class CharacterProfile {
       activeTitle: json['activeTitle'] as String? ?? 'The Awakened',
       activeAuraId:
           json['activeAuraId'] as String? ?? AuraStyle.defaultAuraId,
+      activeEnvironmentId: json['activeEnvironmentId'] as String? ??
+          EnvironmentScene.defaultEnvironmentId,
       profileImageBase64: json['profileImageBase64'] as String?,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,

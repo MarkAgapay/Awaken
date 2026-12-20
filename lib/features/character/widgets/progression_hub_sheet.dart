@@ -6,12 +6,14 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../data/models/achievement.dart';
 import '../../../data/models/aura_style.dart';
+import '../../../data/models/environment_scene.dart';
 import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
 import 'daily_directive_board.dart';
+import 'environment_backdrop.dart';
 
-/// Unified Achievements, Titles, Auras, Badges, and Daily Directives modal
-/// opened from the Top-Right HUD button.
+/// Unified Achievements, Titles, Auras, Scenes, Badges, and Daily Directives
+/// modal opened from the Top-Right HUD button.
 class ProgressionHubSheet extends StatefulWidget {
   const ProgressionHubSheet({
     super.key,
@@ -45,6 +47,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     final attributes = controller.attributes;
     final achievements = controller.achievements;
     final auras = controller.auras;
+    final environments = controller.environments;
     final badges = controller.honorBadges;
     final auraColor = controller.activeAuraColor;
     final claimableDaily = controller.claimableDailyDirectiveCount;
@@ -53,18 +56,22 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
         achievements.where((a) => _matchesCategory(a.category)).toList();
     final filteredAuras =
         auras.where((a) => _matchesCategory(a.category)).toList();
+    final filteredEnvironments =
+        environments.where((e) => _matchesCategory(e.category)).toList();
     final filteredBadges =
         badges.where((b) => _matchesCategory(b.category)).toList();
 
     final unlockedAch = achievements.where((a) => a.isUnlocked).length;
     final unlockedAuras = auras.where((a) => a.isUnlocked).length;
+    final unlockedEnvs = environments.where((e) => e.isUnlocked).length;
     final unlockedBadges = badges.where((b) => b.isUnlocked).length;
 
     final statusPill = switch (_selectedTab) {
       0 => '$unlockedAch / ${achievements.length}',
       1 => '${controller.unlockedTitles.length} TITLES',
       2 => '$unlockedAuras / ${auras.length} AURAS',
-      3 => '$unlockedBadges / ${badges.length} BADGES',
+      3 => '$unlockedEnvs / ${environments.length} SCENES',
+      4 => '$unlockedBadges / ${badges.length} BADGES',
       _ => claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY',
     };
 
@@ -105,7 +112,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Titles, Auras & Milestones',
+                              'Titles, Auras, Scenes & Milestones',
                               style: AppTypography.titleLarge,
                             ),
                           ],
@@ -136,7 +143,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 5-Tab Segmented Switcher
+                  // 6-Tab Segmented Switcher
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -165,17 +172,23 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                           onTap: () => setState(() => _selectedTab = 2),
                         ),
                         _HubTabButton(
-                          label: 'Badges',
+                          label: 'Scenes',
                           selected: _selectedTab == 3,
                           accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 3),
                         ),
                         _HubTabButton(
-                          label: 'Daily',
+                          label: 'Badges',
                           selected: _selectedTab == 4,
                           accentColor: auraColor,
-                          showDot: claimableDaily > 0,
                           onTap: () => setState(() => _selectedTab = 4),
+                        ),
+                        _HubTabButton(
+                          label: 'Daily',
+                          selected: _selectedTab == 5,
+                          accentColor: auraColor,
+                          showDot: claimableDaily > 0,
+                          onTap: () => setState(() => _selectedTab = 5),
                         ),
                       ],
                     ),
@@ -185,7 +198,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
             ),
 
             // Attribute-path filter pills (hidden on Daily tab)
-            if (_selectedTab != 4) ...[
+            if (_selectedTab != 5) ...[
               SizedBox(
                 height: 32,
                 child: ListView(
@@ -231,7 +244,8 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                 0 => _buildAchievementsList(context, filteredAchievements),
                 1 => _buildTitlesList(context),
                 2 => _buildAurasList(context, filteredAuras),
-                3 => _buildBadgesGrid(filteredBadges),
+                3 => _buildEnvironmentsList(context, filteredEnvironments),
+                4 => _buildBadgesGrid(filteredBadges),
                 _ => const DailyDirectiveBoard(),
               },
             ),
@@ -559,6 +573,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     final activeAuraId = controller.activeAura.id;
 
     return ListView(
+      key: const ValueKey('progression_auras_list'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       children: [
         SystemFrame(
@@ -684,6 +699,205 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                               child: const Text('EQUIP'),
                             ),
                   ],
+                ),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildEnvironmentsList(
+    BuildContext context,
+    List<EnvironmentScene> environments,
+  ) {
+    final controller = AppScope.of(context);
+    final activeEnvId = controller.activeEnvironment.id;
+
+    return ListView(
+      key: const ValueKey('progression_scenes_list'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+      children: [
+        SystemFrame(
+          accentColor: controller.activeEnvironment.accentColor,
+          glowIntensity: 0.14,
+          showCornerAccents: false,
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            'Environments transform the sanctuary backdrop and atmosphere behind your silhouette on the Character screen. Starters are free; higher realms unlock via Attribute & Rank levels.',
+            style: AppTypography.bodySmall,
+          ),
+        ),
+        const SizedBox(height: 11),
+        for (final env in environments) ...[
+          Builder(
+            builder: (_) {
+              final unlocked = env.isUnlocked;
+              final equipped = env.id == activeEnvId;
+              final isAttrCategory = env.category != 'general';
+              final pathColor = isAttrCategory
+                  ? controller.attributeByKey(env.category).color
+                  : env.accentColor;
+              final pathLabel = isAttrCategory
+                  ? controller.attributeByKey(env.category).name.toUpperCase()
+                  : 'GENERAL';
+              final accent = unlocked ? pathColor : AppColors.textMuted;
+
+              return Container(
+                key: ValueKey('env_card_${env.id}'),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceRpg.withValues(
+                    alpha: unlocked ? 0.94 : 0.56,
+                  ),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: equipped
+                        ? accent.withValues(alpha: 0.85)
+                        : unlocked
+                            ? accent.withValues(alpha: 0.35)
+                            : AppColors.borderSubtle,
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(13),
+                  onTap: unlocked && !equipped
+                      ? () => controller.equipEnvironment(env.id)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(11),
+                    child: Row(
+                      children: [
+                        EnvironmentThumbnail(
+                          environment: env,
+                          unlocked: unlocked,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      env.name,
+                                      style: AppTypography.titleSmall.copyWith(
+                                        color: unlocked
+                                            ? AppColors.textPrimary
+                                            : AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: accent.withValues(
+                                          alpha: unlocked ? 0.45 : 0.25,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      pathLabel,
+                                      style: AppTypography.caption.copyWith(
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.6,
+                                        color: accent,
+                                      ),
+                                    ),
+                                  ),
+                                  if (env.isStarter)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.success
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(
+                                          color: AppColors.success
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'STARTER',
+                                        style: AppTypography.caption.copyWith(
+                                          fontSize: 8.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                          color: AppColors.success,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                unlocked
+                                    ? env.description
+                                    : 'Unlock: ${env.unlockRequirement}',
+                                style: AppTypography.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (unlocked)
+                          equipped
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'ACTIVE',
+                                    style: AppTypography.caption.copyWith(
+                                      color: accent,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                )
+                              : ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    backgroundColor:
+                                        accent.withValues(alpha: 0.22),
+                                    side: BorderSide(
+                                      color: accent.withValues(alpha: 0.7),
+                                    ),
+                                  ),
+                                  onPressed: () =>
+                                      controller.equipEnvironment(env.id),
+                                  child: const Text('EQUIP'),
+                                ),
+                      ],
+                    ),
+                  ),
                 ),
               );
             },
@@ -824,16 +1038,18 @@ class _HubTabButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption.copyWith(
-                    color: selected
-                        ? AppColors.textPrimary
-                        : AppColors.textSecondary,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    fontSize: 10.8,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTypography.caption.copyWith(
+                      color: selected
+                          ? AppColors.textPrimary
+                          : AppColors.textSecondary,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 10.3,
+                    ),
                   ),
                 ),
               ),

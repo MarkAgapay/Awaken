@@ -15,6 +15,7 @@ import '../../data/models/character_attribute.dart';
 import '../../data/models/character_profile.dart';
 import '../../data/models/chronicle_entry.dart';
 import '../../data/models/daily_directive.dart';
+import '../../data/models/environment_scene.dart';
 import '../../data/models/honor_badge.dart';
 import '../../data/models/system_settings.dart';
 import '../../data/repositories/app_data_repository.dart';
@@ -136,6 +137,8 @@ class AppController extends ChangeNotifier {
       List.unmodifiable(_snapshot.chronicleEntries);
   List<Achievement> get achievements => List.unmodifiable(_snapshot.achievements);
   List<AuraStyle> get auras => List.unmodifiable(_snapshot.auras);
+  List<EnvironmentScene> get environments =>
+      List.unmodifiable(_snapshot.environments);
   List<HonorBadge> get honorBadges => List.unmodifiable(_snapshot.honorBadges);
   int get totalFocusMinutes => _snapshot.totalFocusMinutes;
   int get dailyDirectivesCleared => _snapshot.dailyDirectivesCleared;
@@ -271,6 +274,17 @@ class AppController extends ChangeNotifier {
 
   /// Resolves the accent color of the currently equipped Aura.
   Color get activeAuraColor => activeAura.accentColor;
+
+  /// Resolves the currently equipped background Environment scene.
+  EnvironmentScene get activeEnvironment {
+    if (_snapshot.environments.isEmpty) {
+      return EnvironmentScene.catalog().first;
+    }
+    return _snapshot.environments.firstWhere(
+      (e) => e.id == _snapshot.character.activeEnvironmentId,
+      orElse: () => _snapshot.environments.first,
+    );
+  }
 
   CharacterAttribute attributeById(String id) {
     return _snapshot.attributes.firstWhere(
@@ -576,6 +590,30 @@ class AppController extends ChangeNotifier {
       message: 'Character aura synchronized.',
       detail: aura.name,
       accentColor: aura.accentColor,
+    );
+  }
+
+  Future<void> equipEnvironment(String environmentId) async {
+    final env = _snapshot.environments
+        .where((e) => e.id == environmentId)
+        .firstOrNull;
+    if (env == null || !env.isUnlocked) return;
+
+    final now = DateTime.now();
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      character: _snapshot.character.copyWith(
+        activeEnvironmentId: env.id,
+        updatedAt: now,
+      ),
+    );
+    await _persist();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'SCENE EQUIPPED',
+      message: 'Sanctuary environment synchronized.',
+      detail: env.name,
+      accentColor: env.accentColor,
     );
   }
 
@@ -1036,6 +1074,7 @@ class AppController extends ChangeNotifier {
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
+      newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
       fallbackNoticeTag: partialProgressDetail != null
           ? 'PROGRESS LOGGED'
           : (wasFractured
@@ -1377,6 +1416,7 @@ class AppController extends ChangeNotifier {
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
+      newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
       fallbackNoticeTag: 'DIRECTIVE CLAIMED',
       fallbackNoticeMessage: 'Daily directive reward acquired.',
       fallbackNoticeDetail:
@@ -1435,6 +1475,7 @@ class AppController extends ChangeNotifier {
       awardResult: awardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
+      newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
       fallbackNoticeTag: 'DAILY DIRECTIVE CLEARED',
       fallbackNoticeMessage: 'All daily directives completed.',
       fallbackNoticeDetail:
@@ -1527,6 +1568,7 @@ class AppController extends ChangeNotifier {
     AppSnapshot snapshot,
     List<Achievement> newAchievements,
     List<AuraStyle> newAuras,
+    List<EnvironmentScene> newEnvironments,
     List<HonorBadge> newBadges,
     bool changed,
   }) _reconcileMilestones(AppSnapshot input, DateTime now) {
@@ -1566,6 +1608,15 @@ class AppController extends ChangeNotifier {
       timestamp: now,
     );
 
+    final envEval = _progressionService.evaluateEnvironments(
+      currentEnvironments: input.environments.isEmpty
+          ? EnvironmentScene.catalog(initialUnlockTime: now)
+          : input.environments,
+      character: input.character,
+      attributes: input.attributes,
+      timestamp: now,
+    );
+
     final badgeEval = _progressionService.evaluateHonorBadges(
       currentBadges: input.honorBadges,
       character: input.character,
@@ -1578,16 +1629,20 @@ class AppController extends ChangeNotifier {
 
     final changed = achEval.newlyUnlocked.isNotEmpty ||
         auraEval.newlyUnlocked.isNotEmpty ||
-        badgeEval.newlyUnlocked.isNotEmpty;
+        envEval.newlyUnlocked.isNotEmpty ||
+        badgeEval.newlyUnlocked.isNotEmpty ||
+        input.environments.isEmpty;
 
     return (
       snapshot: input.copyWith(
         achievements: achEval.achievements,
         auras: auraEval.auras,
+        environments: envEval.environments,
         honorBadges: badgeEval.badges,
       ),
       newAchievements: achEval.newlyUnlocked,
       newAuras: auraEval.newlyUnlocked,
+      newEnvironments: envEval.newlyUnlocked,
       newBadges: badgeEval.newlyUnlocked,
       changed: changed,
     );
@@ -1597,6 +1652,7 @@ class AppController extends ChangeNotifier {
     required ProgressionAwardResult awardResult,
     required List<Achievement> newlyUnlockedAchievements,
     required List<AuraStyle> newlyUnlockedAuras,
+    List<EnvironmentScene> newlyUnlockedEnvironments = const [],
     required String fallbackNoticeTag,
     required String fallbackNoticeMessage,
     required String fallbackNoticeDetail,
@@ -1628,6 +1684,14 @@ class AppController extends ChangeNotifier {
         message: 'New achievement unlocked.',
         detail: '${firstUnlock.title} · Title "${firstUnlock.rewardTitle}"',
         accentColor: AppColors.warning,
+      );
+    } else if (newlyUnlockedEnvironments.isNotEmpty) {
+      final firstEnv = newlyUnlockedEnvironments.first;
+      _pushNotice(
+        tag: 'SCENE UNLOCKED',
+        message: 'New sanctuary environment unlocked.',
+        detail: '${firstEnv.name} · Equip in Achievements & Prestige',
+        accentColor: firstEnv.accentColor,
       );
     } else if (newlyUnlockedAuras.isNotEmpty) {
       final firstAura = newlyUnlockedAuras.first;
