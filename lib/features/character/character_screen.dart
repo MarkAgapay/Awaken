@@ -552,35 +552,141 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                     ),
                                   ],
                                 ),
-                                if (activeTrial != null) ...[
-                                  const SizedBox(height: 6),
-                                  Expanded(
-                                    child: Builder(
-                                      builder: (context) {
-                                        final trialAttr = controller
-                                            .attributeById(
-                                          activeTrial.attributeId,
-                                        );
-                                        final trialProgress = controller
-                                            .trialProgressFor(activeTrial);
-                                        final trialRatio = controller
-                                            .trialProgressRatio(activeTrial);
-                                        final remaining = activeTrial
-                                            .remainingLabel(DateTime.now());
-                                        final isUrgent =
-                                            activeTrial.expiresAt != null &&
+                                const SizedBox(height: 6),
+                                Expanded(
+                                  child: activeTrial != null
+                                      ? Builder(
+                                          builder: (context) {
+                                            final trialAttr = controller
+                                                .attributeById(
+                                              activeTrial.attributeId,
+                                            );
+                                            final trialProgress = controller
+                                                .trialProgressFor(activeTrial);
+                                            final trialRatio = controller
+                                                .trialProgressRatio(
+                                              activeTrial,
+                                            );
+                                            final remaining = activeTrial
+                                                .remainingLabel(DateTime.now());
+                                            final isUrgent = activeTrial
+                                                        .expiresAt !=
+                                                    null &&
                                                 activeTrial.expiresAt!
                                                         .difference(
                                                           DateTime.now(),
                                                         ) <=
                                                     const Duration(hours: 24);
-                                        final pillColor = isUrgent
-                                            ? AppColors.penalty
-                                            : trialAttr.color;
+                                            final pillColor = isUrgent
+                                                ? AppColors.penalty
+                                                : trialAttr.color;
 
-                                        return GestureDetector(
+                                            return GestureDetector(
+                                              key: const ValueKey(
+                                                'active_trial_hud_pill',
+                                              ),
+                                              onTap: () => _showProgressionHub(
+                                                context,
+                                                initialTab: 2,
+                                              ),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 3.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.abyss
+                                                      .withValues(alpha: 0.72),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                    color: pillColor
+                                                        .withValues(
+                                                      alpha: 0.58,
+                                                    ),
+                                                  ),
+                                                ),
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Flexible(
+                                                      child: FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              AttributeIcons
+                                                                  .resolve(
+                                                                trialAttr
+                                                                    .iconKey,
+                                                              ),
+                                                              size: 11,
+                                                              color: pillColor,
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 3,
+                                                            ),
+                                                            Text(
+                                                              '${trialAttr.shortCode} $trialProgress/${activeTrial.targetValue}',
+                                                              style: AppTypography
+                                                                  .caption
+                                                                  .copyWith(
+                                                                fontSize: 9.2,
+                                                                height: 1.1,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w800,
+                                                                color: AppColors
+                                                                    .textPrimary,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 1.5),
+                                                    Flexible(
+                                                      child: FittedBox(
+                                                        fit: BoxFit.scaleDown,
+                                                        child: Text(
+                                                          remaining
+                                                              .toUpperCase(),
+                                                          style: AppTypography
+                                                              .caption
+                                                              .copyWith(
+                                                            fontSize: 8.2,
+                                                            height: 1.1,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: isUrgent
+                                                                ? AppColors
+                                                                    .penalty
+                                                                : AppColors
+                                                                    .warning,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 2.5),
+                                                    GlowProgressBar(
+                                                      progress: trialRatio,
+                                                      color: pillColor,
+                                                      height: 2.2,
+                                                      showGlow: false,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        )
+                                      : GestureDetector(
                                           key: const ValueKey(
-                                            'active_trial_hud_pill',
+                                            'idle_challenge_hud_pill',
                                           ),
                                           onTap: () => _showProgressionHub(
                                             context,
@@ -593,12 +699,13 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: AppColors.abyss
-                                                  .withValues(alpha: 0.72),
+                                                  .withValues(alpha: 0.68),
                                               borderRadius:
                                                   BorderRadius.circular(10),
                                               border: Border.all(
-                                                color: pillColor
-                                                    .withValues(alpha: 0.58),
+                                                color: auraColor.withValues(
+                                                  alpha: 0.42,
+                                                ),
                                               ),
                                             ),
                                             child: Column(
@@ -613,21 +720,20 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                                           MainAxisSize.min,
                                                       children: [
                                                         Icon(
-                                                          AttributeIcons
-                                                              .resolve(
-                                                            trialAttr.iconKey,
-                                                          ),
-                                                          size: 11,
-                                                          color: pillColor,
+                                                          Icons
+                                                              .local_fire_department_rounded,
+                                                          size: 10.5,
+                                                          color: auraColor,
                                                         ),
-                                                        const SizedBox(width: 3),
+                                                        const SizedBox(width: 2.5),
                                                         Text(
-                                                          '${trialAttr.shortCode} $trialProgress/${activeTrial.targetValue}',
+                                                          'CHALLENGE',
                                                           style: AppTypography
                                                               .caption
                                                               .copyWith(
-                                                            fontSize: 9.2,
+                                                            fontSize: 8.6,
                                                             height: 1.1,
+                                                            letterSpacing: 0.4,
                                                             fontWeight:
                                                                 FontWeight.w800,
                                                             color: AppColors
@@ -643,36 +749,25 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                                   child: FittedBox(
                                                     fit: BoxFit.scaleDown,
                                                     child: Text(
-                                                      remaining.toUpperCase(),
+                                                      'OPEN',
                                                       style: AppTypography
                                                           .caption
                                                           .copyWith(
-                                                        fontSize: 8.2,
+                                                        fontSize: 8.4,
                                                         height: 1.1,
+                                                        letterSpacing: 0.9,
                                                         fontWeight:
                                                             FontWeight.w800,
-                                                        color: isUrgent
-                                                            ? AppColors.penalty
-                                                            : AppColors.warning,
+                                                        color: auraColor,
                                                       ),
                                                     ),
                                                   ),
                                                 ),
-                                                const SizedBox(height: 2.5),
-                                                GlowProgressBar(
-                                                  progress: trialRatio,
-                                                  color: pillColor,
-                                                  height: 2.2,
-                                                  showGlow: false,
-                                                ),
                                               ],
                                             ),
                                           ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
+                                        ),
+                                ),
                               ],
                             ),
                           ),

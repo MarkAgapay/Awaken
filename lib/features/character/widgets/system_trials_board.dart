@@ -89,9 +89,80 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
               ),
               const SizedBox(height: 5),
               Text(
-                'Choose one optional challenge at a time. Clearing a challenge awards bonus XP; failing or forfeiting incurs XP loss, Attribute Fatigue, and Fractured Aura.',
+                'Choose one optional challenge at a time. Completed slots refresh immediately; failing or forfeiting incurs XP loss, Attribute Fatigue, and Fractured Aura.',
                 style: AppTypography.bodySmall,
               ),
+              if (activeTrial == null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        board.canRerollAt(now)
+                            ? 'Not feeling this lineup? Reroll once every 3 days.'
+                            : 'Next board reroll ready in ${board.rerollCooldownLabel(now)}.',
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 10,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      key: const ValueKey('reroll_challenges_button'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: board.canRerollAt(now)
+                          ? () => controller.rerollChallengeOffers()
+                          : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: board.canRerollAt(now)
+                              ? AppColors.iceBlue.withValues(alpha: 0.16)
+                              : AppColors.abyss.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: board.canRerollAt(now)
+                                ? AppColors.iceBlue.withValues(alpha: 0.65)
+                                : AppColors.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              board.canRerollAt(now)
+                                  ? Icons.refresh_rounded
+                                  : Icons.schedule_rounded,
+                              size: 13,
+                              color: board.canRerollAt(now)
+                                  ? AppColors.iceBlue
+                                  : AppColors.textMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              board.canRerollAt(now)
+                                  ? 'REROLL'
+                                  : board.rerollCooldownLabel(now).toUpperCase(),
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: board.canRerollAt(now)
+                                    ? AppColors.iceBlue
+                                    : AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -538,6 +609,11 @@ class _TrialOfferCard extends StatelessWidget {
                           label: attr.name.toUpperCase(),
                           color: accent,
                         ),
+                        if (trial.isGrowthEdge)
+                          const _TinyBadge(
+                            label: 'GROWTH EDGE',
+                            color: AppColors.success,
+                          ),
                         _TinyBadge(
                           label: trial.typeBadgeLabel,
                           color: AppColors.iceBlue,

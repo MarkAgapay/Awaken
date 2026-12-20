@@ -1857,6 +1857,33 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
+  /// Refreshes all 3 unaccepted Challenge offers when the 3-day cooldown is
+  /// ready and no Challenge is currently active. Returns `true` if rerolled.
+  Future<bool> rerollChallengeOffers({DateTime? nowOverride}) async {
+    final now = nowOverride ?? DateTime.now();
+    final board = trialBoard;
+    if (!board.canRerollAt(now)) return false;
+
+    final rerolled = board.rerollOffers(
+      attributes: _snapshot.attributes,
+      now: now,
+    );
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      trialBoard: rerolled,
+    );
+    await _persist();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'CHALLENGES REFRESHED',
+      message: '3 new voluntary challenges generated.',
+      detail: 'Next reroll available in ${TrialBoardState.rerollCooldown.inDays} days.',
+      accentColor: AppColors.iceBlue,
+    );
+    return true;
+  }
+
   ({
     AppSnapshot snapshot,
     bool didExpire,
@@ -1931,10 +1958,18 @@ class AppController extends ChangeNotifier {
 
     final board = snapshot.trialBoard ??
         TrialBoardState.forWeek(attributes: snapshot.attributes, now: now);
-    final updatedOffers = board.offers
-        .map((o) => o.id == resolvedTrial.id ? resolvedTrial : o)
-        .toList();
     final updatedHistory = [resolvedTrial, ...board.history].take(20).toList();
+    final replenishedBoard = board
+        .replenishResolvedSlot(
+          resolvedTrial: resolvedTrial,
+          attributes: updatedAttributes,
+          now: now,
+        )
+        .copyWith(
+          clearActiveTrial: true,
+          history: updatedHistory,
+          trialsFailed: board.trialsFailed + 1,
+        );
 
     final label = isForfeit ? 'Challenge Forfeited' : 'Challenge Failed';
     final deLevelNote = deduction.didAttributeDeLevel
@@ -1979,12 +2014,7 @@ class AppController extends ChangeNotifier {
       character: deduction.updatedCharacter,
       attributes: updatedAttributes,
       isAuraFractured: true,
-      trialBoard: board.copyWith(
-        offers: updatedOffers,
-        clearActiveTrial: true,
-        history: updatedHistory,
-        trialsFailed: board.trialsFailed + 1,
-      ),
+      trialBoard: replenishedBoard,
       chronicleEntries: _prependChronicle(snapshot.chronicleEntries, newLogs),
     );
 
@@ -2067,10 +2097,18 @@ class AppController extends ChangeNotifier {
       progressCount: current.targetValue,
       resolvedAt: now,
     );
-    final updatedOffers = board.offers
-        .map((o) => o.id == cleared.id ? cleared : o)
-        .toList();
     final updatedHistory = [cleared, ...board.history].take(20).toList();
+    final replenishedBoard = board
+        .replenishResolvedSlot(
+          resolvedTrial: cleared,
+          attributes: updatedAttributes,
+          now: now,
+        )
+        .copyWith(
+          clearActiveTrial: true,
+          history: updatedHistory,
+          trialsCleared: board.trialsCleared + 1,
+        );
 
     final completionLog = ActivityCompletion(
       id: _generateId('cmp'),
@@ -2087,12 +2125,7 @@ class AppController extends ChangeNotifier {
       character: rewardAward.updatedCharacter,
       attributes: updatedAttributes,
       completions: [completionLog, ...snapshot.completions],
-      trialBoard: board.copyWith(
-        offers: updatedOffers,
-        clearActiveTrial: true,
-        history: updatedHistory,
-        trialsCleared: board.trialsCleared + 1,
-      ),
+      trialBoard: replenishedBoard,
     );
 
     return (
