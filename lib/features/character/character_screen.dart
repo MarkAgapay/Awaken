@@ -328,7 +328,8 @@ class _CharacterScreenState extends State<CharacterScreen> {
                   ),
                 ),
 
-                // Top-Left & Top-Right Portrait HUD (+ optional Active Trial countdown pill)
+                // Top-Left & Top-Right Portrait HUD (+ compact Active Challenge card
+                // anchored cleanly below the top-right buttons, flush with Profile height)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -337,17 +338,14 @@ class _CharacterScreenState extends State<CharacterScreen> {
                     bottom: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 10, 12, 0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                          // TOP-LEFT HUD: Player Name, Level badge, Rank & Active Title
-                          Expanded(
-                            child: GestureDetector(
-                              key: const ValueKey('top_left_identity_hud'),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // TOP-LEFT HUD: Player Name, Level badge, Rank & Active Title
+                            Expanded(
+                              child: GestureDetector(
+                                key: const ValueKey('top_left_identity_hud'),
                               onTap: () => _showEditIdentityDialog(context),
                               behavior: HitTestBehavior.opaque,
                               child: Container(
@@ -520,109 +518,166 @@ class _CharacterScreenState extends State<CharacterScreen> {
 
                           const SizedBox(width: 10),
 
-                          // TOP-RIGHT HUD: Minimal Icon Buttons (Achievements/Titles & Settings)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _HudIconButton(
-                                key: const ValueKey('hud_achievements_button'),
-                                tooltip: 'Titles, Auras, Challenges & Daily',
-                                icon: Icons.emoji_events_outlined,
-                                accentColor: AppColors.warning,
-                                showNotificationDot: claimableDaily > 0,
-                                onPressed: () => _showProgressionHub(context),
-                              ),
-                              const SizedBox(width: 7),
-                              _HudIconButton(
-                                key: const ValueKey('hud_settings_button'),
-                                tooltip: 'Settings & Backup',
-                                icon: Icons.settings_outlined,
-                                accentColor: AppColors.iceBlue,
-                                onPressed: () => _showSettingsSheet(context),
-                              ),
-                            ],
+                          // TOP-RIGHT HUD: Minimal Icon Buttons + optional compact Challenge notifier
+                          // Sized to match the two buttons' width and never exceed Profile card height.
+                          SizedBox(
+                            width: 92,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    _HudIconButton(
+                                      key: const ValueKey(
+                                        'hud_achievements_button',
+                                      ),
+                                      tooltip:
+                                          'Titles, Auras, Challenges & Daily',
+                                      icon: Icons.emoji_events_outlined,
+                                      accentColor: AppColors.warning,
+                                      showNotificationDot: claimableDaily > 0,
+                                      onPressed: () =>
+                                          _showProgressionHub(context),
+                                    ),
+                                    _HudIconButton(
+                                      key: const ValueKey('hud_settings_button'),
+                                      tooltip: 'Settings & Backup',
+                                      icon: Icons.settings_outlined,
+                                      accentColor: AppColors.iceBlue,
+                                      onPressed: () =>
+                                          _showSettingsSheet(context),
+                                    ),
+                                  ],
+                                ),
+                                if (activeTrial != null) ...[
+                                  const SizedBox(height: 6),
+                                  Expanded(
+                                    child: Builder(
+                                      builder: (context) {
+                                        final trialAttr = controller
+                                            .attributeById(
+                                          activeTrial.attributeId,
+                                        );
+                                        final trialProgress = controller
+                                            .trialProgressFor(activeTrial);
+                                        final trialRatio = controller
+                                            .trialProgressRatio(activeTrial);
+                                        final remaining = activeTrial
+                                            .remainingLabel(DateTime.now());
+                                        final isUrgent =
+                                            activeTrial.expiresAt != null &&
+                                                activeTrial.expiresAt!
+                                                        .difference(
+                                                          DateTime.now(),
+                                                        ) <=
+                                                    const Duration(hours: 24);
+                                        final pillColor = isUrgent
+                                            ? AppColors.penalty
+                                            : trialAttr.color;
+
+                                        return GestureDetector(
+                                          key: const ValueKey(
+                                            'active_trial_hud_pill',
+                                          ),
+                                          onTap: () => _showProgressionHub(
+                                            context,
+                                            initialTab: 2,
+                                          ),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 3.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.abyss
+                                                  .withValues(alpha: 0.72),
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              border: Border.all(
+                                                color: pillColor
+                                                    .withValues(alpha: 0.58),
+                                              ),
+                                            ),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Flexible(
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Row(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          AttributeIcons
+                                                              .resolve(
+                                                            trialAttr.iconKey,
+                                                          ),
+                                                          size: 11,
+                                                          color: pillColor,
+                                                        ),
+                                                        const SizedBox(width: 3),
+                                                        Text(
+                                                          '${trialAttr.shortCode} $trialProgress/${activeTrial.targetValue}',
+                                                          style: AppTypography
+                                                              .caption
+                                                              .copyWith(
+                                                            fontSize: 9.2,
+                                                            height: 1.1,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: AppColors
+                                                                .textPrimary,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 1.5),
+                                                Flexible(
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      remaining.toUpperCase(),
+                                                      style: AppTypography
+                                                          .caption
+                                                          .copyWith(
+                                                        fontSize: 8.2,
+                                                        height: 1.1,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: isUrgent
+                                                            ? AppColors.penalty
+                                                            : AppColors.warning,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2.5),
+                                                GlowProgressBar(
+                                                  progress: trialRatio,
+                                                  color: pillColor,
+                                                  height: 2.2,
+                                                  showGlow: false,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                          if (activeTrial != null) ...[
-                            const SizedBox(height: 8),
-                            Builder(
-                              builder: (context) {
-                                final trialAttr = controller
-                                    .attributeById(activeTrial.attributeId);
-                                final trialProgress =
-                                    controller.trialProgressFor(activeTrial);
-                                final remaining =
-                                    activeTrial.remainingLabel(DateTime.now());
-                                final isUrgent = activeTrial.expiresAt != null &&
-                                    activeTrial.expiresAt!
-                                            .difference(DateTime.now()) <=
-                                        const Duration(hours: 24);
-                                final pillColor =
-                                    isUrgent ? AppColors.penalty : trialAttr.color;
-
-                                return GestureDetector(
-                                  key: const ValueKey('active_trial_hud_pill'),
-                                  onTap: () => _showProgressionHub(
-                                    context,
-                                    initialTab: 2,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          AppColors.abyss.withValues(alpha: 0.72),
-                                      borderRadius: BorderRadius.circular(11),
-                                      border: Border.all(
-                                        color: pillColor.withValues(alpha: 0.58),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          AttributeIcons.resolve(
-                                            trialAttr.iconKey,
-                                          ),
-                                          size: 13.5,
-                                          color: pillColor,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Flexible(
-                                          child: Text(
-                                            'CHALLENGE · ${trialAttr.shortCode} ${activeTrial.shortObjectiveLabel} ($trialProgress/${activeTrial.targetValue})',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AppTypography.caption.copyWith(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.textPrimary,
-                                              letterSpacing: 0.4,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          remaining.toUpperCase(),
-                                          style: AppTypography.caption.copyWith(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: isUrgent
-                                                ? AppColors.penalty
-                                                : AppColors.warning,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-                        ],
                       ),
                     ),
                   ),
@@ -1135,9 +1190,10 @@ class _HudIconButton extends StatelessWidget {
         IconButton(
           tooltip: tooltip,
           onPressed: onPressed,
-          padding: const EdgeInsets.all(9),
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          padding: const EdgeInsets.all(8),
+          constraints: const BoxConstraints.tightFor(width: 42, height: 38),
           style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             backgroundColor: AppColors.abyss.withValues(alpha: 0.72),
             side: BorderSide(
               color: accentColor.withValues(alpha: 0.42),

@@ -307,6 +307,21 @@ void main() {
     final hudPill = find.byKey(const ValueKey('active_trial_hud_pill'));
     expect(hudPill, findsOneWidget);
 
+    // Verify Challenge notifier sits directly below the Progression Hub &
+    // Settings buttons and does not extend beyond the Profile card's bounds.
+    final profileRect =
+        tester.getRect(find.byKey(const ValueKey('top_left_identity_hud')));
+    final hubBtnRect =
+        tester.getRect(find.byKey(const ValueKey('hud_achievements_button')));
+    final settingsBtnRect =
+        tester.getRect(find.byKey(const ValueKey('hud_settings_button')));
+    final pillRect = tester.getRect(hudPill);
+    expect(pillRect.top, greaterThanOrEqualTo(hubBtnRect.bottom));
+    expect(pillRect.top, greaterThanOrEqualTo(settingsBtnRect.bottom));
+    expect(pillRect.left, greaterThanOrEqualTo(profileRect.right));
+    expect(pillRect.bottom, lessThanOrEqualTo(profileRect.bottom + 0.5));
+    expect(pillRect.width, lessThanOrEqualTo(profileRect.width));
+
     // Tap active challenge pill -> opens directly to Challenges tab
     await tester.tap(hudPill);
     await tester.pumpAndSettle();
