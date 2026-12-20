@@ -125,7 +125,7 @@ class LocalNotificationService {
 
       await _plugin.zonedSchedule(
         id: _trialDeadlineNotificationId,
-        title: '[ SYSTEM TRIAL · DEADLINE APPROACHING ]',
+        title: '[ CHALLENGE · DEADLINE APPROACHING ]',
         body:
             '${activeTrial.title}: ${activeTrial.objectiveRequirementText} before time expires.',
         scheduledDate: tz.TZDateTime.from(reminderTime, tz.local),

@@ -68,7 +68,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
-                      '[ VOLUNTARY SYSTEM TRIALS ]',
+                      '[ VOLUNTARY CHALLENGES ]',
                       style: AppTypography.systemTag.copyWith(
                         fontSize: 10,
                         color:
@@ -89,7 +89,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
               ),
               const SizedBox(height: 5),
               Text(
-                'Choose one optional challenge at a time. Clearing a trial awards bonus XP; failing or forfeiting incurs XP loss, Attribute Fatigue, and Fractured Aura.',
+                'Choose one optional challenge at a time. Clearing a challenge awards bonus XP; failing or forfeiting incurs XP loss, Attribute Fatigue, and Fractured Aura.',
                 style: AppTypography.bodySmall,
               ),
             ],
@@ -112,7 +112,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
         if (board.history.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
-            'RECENT TRIAL RECORD',
+            'RECENT CHALLENGE RECORD',
             style: AppTypography.systemTag.copyWith(
               fontSize: 10,
               color: AppColors.textSecondary,
@@ -149,7 +149,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '[ SYSTEM TRIAL CONTRACT ]',
+                '[ CHALLENGE CONTRACT ]',
                 style: AppTypography.systemTag.copyWith(
                   fontSize: 10,
                   color: attr.color,
@@ -198,7 +198,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
                 foregroundColor: AppColors.abyss,
               ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('ACCEPT TRIAL'),
+              child: const Text('ACCEPT CHALLENGE'),
             ),
           ],
         );
@@ -235,7 +235,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '[ FORFEIT SYSTEM TRIAL ]',
+                '[ FORFEIT CHALLENGE ]',
                 style: AppTypography.systemTag.copyWith(
                   fontSize: 10,
                   color: AppColors.penalty,
@@ -250,7 +250,7 @@ class _SystemTrialsBoardState extends State<SystemTrialsBoard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Abandoning an active trial immediately triggers the contracted System penalty:',
+                'Abandoning an active challenge immediately triggers the contracted System penalty:',
                 style: AppTypography.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -347,7 +347,7 @@ class _ActiveTrialCard extends StatelessWidget {
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  '[ ACTIVE SYSTEM TRIAL ]',
+                  '[ ACTIVE CHALLENGE ]',
                   style: AppTypography.systemTag.copyWith(
                     fontSize: 10,
                     color: attr.color,
@@ -448,7 +448,7 @@ class _ActiveTrialCard extends StatelessWidget {
               ),
               onPressed: onForfeit,
               icon: const Icon(Icons.flag_outlined, size: 16),
-              label: const Text('FORFEIT TRIAL'),
+              label: const Text('FORFEIT CHALLENGE'),
             ),
           ),
         ],

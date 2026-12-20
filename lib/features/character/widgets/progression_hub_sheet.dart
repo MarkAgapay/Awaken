@@ -6,22 +6,19 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/system_frame.dart';
 import '../../../data/models/achievement.dart';
 import '../../../data/models/aura_style.dart';
-import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
 import 'daily_directive_board.dart';
 import 'system_trials_board.dart';
 
-/// Unified Achievements, Titles, Auras, Badges, Daily Directives & System Trials
-/// modal opened from the Top-Right HUD button.
+/// Unified Titles (with milestone awards), Auras, Challenges, and Daily
+/// Directives modal opened from the Top-Right HUD button.
 class ProgressionHubSheet extends StatefulWidget {
   const ProgressionHubSheet({
     super.key,
     this.initialTab = 0,
-    this.initialDailySubTab = 0,
   });
 
   final int initialTab;
-  final int initialDailySubTab;
 
   @override
   State<ProgressionHubSheet> createState() => _ProgressionHubSheetState();
@@ -29,14 +26,12 @@ class ProgressionHubSheet extends StatefulWidget {
 
 class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
   late int _selectedTab;
-  late int _dailySubTab;
   String? _categoryFilter;
 
   @override
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab;
-    _dailySubTab = widget.initialDailySubTab;
   }
 
   bool _matchesCategory(String category) {
@@ -50,30 +45,23 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     final attributes = controller.attributes;
     final achievements = controller.achievements;
     final auras = controller.auras;
-    final badges = controller.honorBadges;
     final auraColor = controller.activeAuraColor;
     final claimableDaily = controller.claimableDailyDirectiveCount;
     final activeTrial = controller.activeTrial;
 
-    final filteredAchievements =
-        achievements.where((a) => _matchesCategory(a.category)).toList();
     final filteredAuras =
         auras.where((a) => _matchesCategory(a.category)).toList();
-    final filteredBadges =
-        badges.where((b) => _matchesCategory(b.category)).toList();
 
-    final unlockedAch = achievements.where((a) => a.isUnlocked).length;
+    final unlockedTitlesCount = controller.unlockedTitles.length;
+    final totalTitlesCount = 1 +
+        achievements.where((a) => a.rewardTitle.isNotEmpty).length;
     final unlockedAuras = auras.where((a) => a.isUnlocked).length;
-    final unlockedBadges = badges.where((b) => b.isUnlocked).length;
 
     final statusPill = switch (_selectedTab) {
-      0 => '$unlockedAch / ${achievements.length}',
-      1 => '${controller.unlockedTitles.length} TITLES',
-      2 => '$unlockedAuras / ${auras.length} AURAS',
-      3 => '$unlockedBadges / ${badges.length} BADGES',
-      _ => _dailySubTab == 1
-          ? (activeTrial != null ? '1 ACTIVE' : '3 TRIALS')
-          : (claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY'),
+      0 => '$unlockedTitlesCount / $totalTitlesCount TITLES',
+      1 => '$unlockedAuras / ${auras.length} AURAS',
+      2 => activeTrial != null ? '1 ACTIVE' : '3 CHALLENGES',
+      _ => claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY',
     };
 
     return SafeArea(
@@ -113,7 +101,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Titles, Auras & Milestones',
+                              'Titles, Auras, Challenges & Daily',
                               style: AppTypography.titleLarge,
                             ),
                           ],
@@ -144,7 +132,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 5-Tab Segmented Switcher
+                  // 4-Tab Segmented Switcher
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -155,35 +143,30 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                     child: Row(
                       children: [
                         _HubTabButton(
-                          label: 'Awards',
+                          label: 'Titles',
                           selected: _selectedTab == 0,
                           accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 0),
                         ),
                         _HubTabButton(
-                          label: 'Titles',
+                          label: 'Auras',
                           selected: _selectedTab == 1,
                           accentColor: auraColor,
                           onTap: () => setState(() => _selectedTab = 1),
                         ),
                         _HubTabButton(
-                          label: 'Auras',
+                          label: 'Challenges',
                           selected: _selectedTab == 2,
                           accentColor: auraColor,
+                          showDot: activeTrial != null,
                           onTap: () => setState(() => _selectedTab = 2),
                         ),
                         _HubTabButton(
-                          label: 'Badges',
+                          label: 'Daily',
                           selected: _selectedTab == 3,
                           accentColor: auraColor,
-                          onTap: () => setState(() => _selectedTab = 3),
-                        ),
-                        _HubTabButton(
-                          label: 'Daily',
-                          selected: _selectedTab == 4,
-                          accentColor: auraColor,
                           showDot: claimableDaily > 0,
-                          onTap: () => setState(() => _selectedTab = 4),
+                          onTap: () => setState(() => _selectedTab = 3),
                         ),
                       ],
                     ),
@@ -192,8 +175,8 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
               ),
             ),
 
-            // Attribute-path filter pills (hidden on Daily tab)
-            if (_selectedTab != 4) ...[
+            // Attribute-path filter pills (shown on Titles & Auras tabs)
+            if (_selectedTab == 0 || _selectedTab == 1) ...[
               SizedBox(
                 height: 32,
                 child: ListView(
@@ -234,53 +217,12 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
               const SizedBox(height: 10),
             ],
 
-            // Sub-tab switcher for Daily Directives vs Voluntary System Trials
-            if (_selectedTab == 4) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _FilterPill(
-                        key: const ValueKey('daily_subtab_directives'),
-                        label: claimableDaily > 0
-                            ? 'Directives ($claimableDaily)'
-                            : 'Directives',
-                        color: auraColor,
-                        selected: _dailySubTab == 0,
-                        centered: true,
-                        onTap: () => setState(() => _dailySubTab = 0),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _FilterPill(
-                        key: const ValueKey('daily_subtab_trials'),
-                        label: activeTrial != null
-                            ? 'System Trials (Active)'
-                            : 'System Trials (3)',
-                        color: activeTrial != null
-                            ? AppColors.warning
-                            : AppColors.iceBlue,
-                        selected: _dailySubTab == 1,
-                        centered: true,
-                        onTap: () => setState(() => _dailySubTab = 1),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
             Expanded(
               child: switch (_selectedTab) {
-                0 => _buildAchievementsList(context, filteredAchievements),
-                1 => _buildTitlesList(context),
-                2 => _buildAurasList(context, filteredAuras),
-                3 => _buildBadgesGrid(filteredBadges),
-                _ => _dailySubTab == 1
-                    ? const SystemTrialsBoard()
-                    : const DailyDirectiveBoard(),
+                0 => _buildMergedTitlesList(context),
+                1 => _buildAurasList(context, filteredAuras),
+                2 => const SystemTrialsBoard(),
+                _ => const DailyDirectiveBoard(),
               },
             ),
           ],
@@ -289,128 +231,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     );
   }
 
-  Widget _buildAchievementsList(
-    BuildContext context,
-    List<Achievement> achievements,
-  ) {
-    final controller = AppScope.of(context);
-
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      itemCount: achievements.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 9),
-      itemBuilder: (context, index) {
-        final item = achievements[index];
-        final unlocked = item.isUnlocked;
-        final isBuildSpecific = item.category != 'general';
-        final pathColor = isBuildSpecific
-            ? controller.attributeByKey(item.category).color
-            : AppColors.warning;
-        final accent = unlocked ? pathColor : AppColors.textMuted;
-
-        return Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceRpg.withValues(alpha: unlocked ? 0.95 : 0.58),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: unlocked
-                  ? pathColor.withValues(alpha: 0.55)
-                  : AppColors.borderSubtle,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(
-                    color: accent.withValues(alpha: unlocked ? 0.65 : 0.25),
-                  ),
-                ),
-                child: Icon(
-                  unlocked
-                      ? AttributeIcons.resolve(item.iconKey)
-                      : Icons.lock_outline_rounded,
-                  color: accent,
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.title,
-                            style: AppTypography.titleSmall.copyWith(
-                              color: unlocked
-                                  ? AppColors.textPrimary
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5.5,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: (unlocked
-                                    ? item.rarity.color
-                                    : AppColors.textMuted)
-                                .withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(
-                              color: (unlocked
-                                      ? item.rarity.color
-                                      : AppColors.textMuted)
-                                  .withValues(alpha: unlocked ? 0.55 : 0.25),
-                            ),
-                          ),
-                          child: Text(
-                            item.rarity.label,
-                            style: AppTypography.caption.copyWith(
-                              fontSize: 8.5,
-                              letterSpacing: 0.6,
-                              fontWeight: FontWeight.w800,
-                              color: unlocked
-                                  ? item.rarity.color
-                                  : AppColors.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(item.description, style: AppTypography.bodySmall),
-                    if (item.rewardTitle.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        'Title: "${item.rewardTitle}"',
-                        style: AppTypography.caption.copyWith(
-                          color: unlocked ? AppColors.cyan : AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildTitlesList(BuildContext context) {
+  Widget _buildMergedTitlesList(BuildContext context) {
     final controller = AppScope.of(context);
     final activeTitle = controller.character.activeTitle;
     final unlocked = controller.unlockedTitles;
@@ -421,6 +242,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
       String source,
       String unlockCondition,
       String category,
+      String iconKey,
       TitleRarity rarity,
     })>[
       (
@@ -429,17 +251,20 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
         source: 'Default Designation',
         unlockCondition: 'Granted upon Awakening',
         category: 'general',
+        iconKey: 'bolt',
         rarity: TitleRarity.starter,
       ),
       for (final ach in controller.achievements)
-        (
-          title: ach.rewardTitle,
-          isUnlocked: unlocked.contains(ach.rewardTitle),
-          source: ach.title,
-          unlockCondition: ach.description,
-          category: ach.category,
-          rarity: ach.rarity,
-        ),
+        if (ach.rewardTitle.isNotEmpty)
+          (
+            title: ach.rewardTitle,
+            isUnlocked: ach.isUnlocked || unlocked.contains(ach.rewardTitle),
+            source: ach.title,
+            unlockCondition: ach.description,
+            category: ach.category,
+            iconKey: ach.iconKey,
+            rarity: ach.rarity,
+          ),
     ].where((entry) => _matchesCategory(entry.category)).toList()
       ..sort((a, b) {
         if (a.title == activeTitle) return -1;
@@ -456,10 +281,16 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
         final entry = allTitles[index];
         final isEquipped = entry.title == activeTitle;
         final tierColor = entry.rarity.color;
+        final isBuildSpecific = entry.category != 'general';
+        final iconAccent = entry.isUnlocked
+            ? (isBuildSpecific
+                ? controller.attributeByKey(entry.category).color
+                : tierColor)
+            : AppColors.textMuted;
         final accent = entry.isUnlocked ? tierColor : AppColors.textMuted;
 
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
           decoration: BoxDecoration(
             gradient: entry.isUnlocked && entry.rarity.rankOrder >= 2
                 ? LinearGradient(
@@ -487,7 +318,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
                   : entry.isUnlocked
                       ? tierColor.withValues(
                           alpha: entry.rarity == TitleRarity.starter
-                              ? 0.3
+                              ? 0.32
                               : 0.55,
                         )
                       : AppColors.borderSubtle,
@@ -506,14 +337,27 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
           ),
           child: Row(
             children: [
-              Icon(
-                isEquipped
-                    ? Icons.verified_rounded
-                    : (entry.isUnlocked
-                        ? entry.rarity.badgeIcon
-                        : Icons.lock_outline_rounded),
-                size: 20,
-                color: accent,
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: iconAccent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: iconAccent.withValues(
+                      alpha: entry.isUnlocked ? 0.65 : 0.25,
+                    ),
+                  ),
+                ),
+                child: Icon(
+                  isEquipped
+                      ? Icons.verified_rounded
+                      : (entry.isUnlocked
+                          ? AttributeIcons.resolve(entry.iconKey)
+                          : Icons.lock_outline_rounded),
+                  size: 20,
+                  color: iconAccent,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -741,97 +585,6 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
       ],
     );
   }
-
-  Widget _buildBadgesGrid(List<HonorBadge> badges) {
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-      itemCount: badges.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 11,
-        crossAxisSpacing: 11,
-        childAspectRatio: 0.96,
-      ),
-      itemBuilder: (context, index) {
-        final badge = badges[index];
-        final unlocked = badge.isUnlocked;
-        final accent = unlocked ? badge.color : AppColors.textMuted;
-
-        return Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            color: AppColors.surfaceRpg.withValues(
-              alpha: unlocked ? 0.95 : 0.56,
-            ),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: unlocked
-                  ? accent.withValues(alpha: 0.65)
-                  : AppColors.borderSubtle,
-            ),
-            boxShadow: unlocked
-                ? [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.16),
-                      blurRadius: 14,
-                      spreadRadius: -3,
-                    ),
-                  ]
-                : null,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent.withValues(alpha: 0.15),
-                  border: Border.all(
-                    color: accent.withValues(alpha: unlocked ? 0.8 : 0.3),
-                    width: 1.4,
-                  ),
-                ),
-                child: Icon(
-                  unlocked
-                      ? AttributeIcons.resolve(badge.iconKey)
-                      : Icons.lock_outline_rounded,
-                  size: 24,
-                  color: accent,
-                ),
-              ),
-              const SizedBox(height: 9),
-              Text(
-                badge.name,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.titleSmall.copyWith(
-                  color: unlocked
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                unlocked ? badge.description : badge.unlockRequirement,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.caption.copyWith(
-                  fontSize: 10.2,
-                  color: unlocked
-                      ? AppColors.textSecondary
-                      : AppColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _HubTabButton extends StatelessWidget {
@@ -909,19 +662,16 @@ class _HubTabButton extends StatelessWidget {
 
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
-    super.key,
     required this.label,
     required this.color,
     required this.selected,
     required this.onTap,
-    this.centered = false,
   });
 
   final String label;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
-  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -929,7 +679,6 @@ class _FilterPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(
-        alignment: centered ? Alignment.center : null,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,

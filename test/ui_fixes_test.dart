@@ -609,16 +609,15 @@ void main() {
       expect(find.byType(Image), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Open Top-Right Achievements/Titles/Auras/Badges/Daily sheet cleanly and verify Titles rarity display
+      // Open Top-Right Hub cleanly and verify merged 4-tab layout (Titles, Auras, Challenges, Daily; Awards & Badges removed)
       await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Awards'), findsOneWidget);
       expect(find.text('Titles'), findsOneWidget);
       expect(find.text('Auras'), findsOneWidget);
-      expect(find.text('Badges'), findsOneWidget);
+      expect(find.text('Challenges'), findsOneWidget);
       expect(find.text('Daily'), findsOneWidget);
-      await tester.tap(find.text('Titles'));
-      await tester.pumpAndSettle();
+      expect(find.text('Awards'), findsNothing);
+      expect(find.text('Badges'), findsNothing);
       expect(find.text('STARTER'), findsWidgets);
       expect(tester.takeException(), isNull);
     },

@@ -140,7 +140,7 @@ void main() {
     expect(updatedAttr.totalXp, 70 + levelOffer.rewardXp);
     expect(
       controller.chronicleEntries.any(
-        (e) => e.title.startsWith('Trial Cleared:'),
+        (e) => e.title.startsWith('Challenge Cleared:'),
       ),
       isTrue,
     );
@@ -189,7 +189,7 @@ void main() {
       controller.chronicleEntries.any(
         (e) =>
             e.type == ChronicleEventType.penaltyLogged &&
-            e.title.startsWith('Trial Forfeited:'),
+            e.title.startsWith('Challenge Forfeited:'),
       ),
       isTrue,
     );
@@ -240,7 +240,7 @@ void main() {
       controller.chronicleEntries.any(
         (e) =>
             e.type == ChronicleEventType.penaltyLogged &&
-            e.title.startsWith('Trial Failed:'),
+            e.title.startsWith('Challenge Failed:'),
       ),
       isTrue,
     );
@@ -272,14 +272,11 @@ void main() {
     // No trial active initially -> no HUD pill
     expect(find.byKey(const ValueKey('active_trial_hud_pill')), findsNothing);
 
-    // Open Progression Hub -> Daily -> System Trials
+    // Open Progression Hub -> Challenges top-level tab
     await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Daily'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('daily_subtab_trials')));
+    await tester.tap(find.text('Challenges'));
     await tester.pumpAndSettle();
 
     // 3 voluntary System offers are presented
@@ -293,15 +290,15 @@ void main() {
     await tester.tap(acceptBtn);
     await tester.pumpAndSettle();
 
-    // Confirm Trial Contract dialog
-    expect(find.text('[ SYSTEM TRIAL CONTRACT ]'), findsOneWidget);
-    await tester.tap(find.text('ACCEPT TRIAL'));
+    // Confirm Challenge Contract dialog
+    expect(find.text('[ CHALLENGE CONTRACT ]'), findsOneWidget);
+    await tester.tap(find.text('ACCEPT CHALLENGE'));
     await tester.pumpAndSettle();
 
     expect(controller.activeTrial, isNotNull);
     expect(find.byKey(const ValueKey('active_trial_card')), findsOneWidget);
 
-    // Close modal -> active trial countdown pill is visible on CharacterScreen
+    // Close modal -> active challenge countdown pill is visible on CharacterScreen
     Navigator.of(tester.element(find.byKey(const ValueKey('active_trial_card'))))
         .pop();
     await tester.pump(const Duration(seconds: 4));
@@ -310,19 +307,19 @@ void main() {
     final hudPill = find.byKey(const ValueKey('active_trial_hud_pill'));
     expect(hudPill, findsOneWidget);
 
-    // Tap active trial pill -> opens directly to System Trials tab
+    // Tap active challenge pill -> opens directly to Challenges tab
     await tester.tap(hudPill);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('active_trial_card')), findsOneWidget);
 
-    // Forfeit active trial via confirmation modal
+    // Forfeit active challenge via confirmation modal
     final forfeitBtn = find.byKey(const ValueKey('forfeit_active_trial_button'));
     await tester.ensureVisible(forfeitBtn);
     await tester.pumpAndSettle();
     await tester.tap(forfeitBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('[ FORFEIT SYSTEM TRIAL ]'), findsOneWidget);
+    expect(find.text('[ FORFEIT CHALLENGE ]'), findsOneWidget);
     await tester.tap(find.text('CONFIRM FORFEIT'));
     await tester.pumpAndSettle();
 

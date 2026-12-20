@@ -526,7 +526,7 @@ class AppController extends ChangeNotifier {
       await _syncNotifications();
       if (expiredResolution.failedTrial != null) {
         _pushNotice(
-          tag: 'TRIAL FAILED',
+          tag: 'CHALLENGE FAILED',
           message: '${expiredResolution.failedTrial!.title} expired.',
           detail: expiredResolution.failureSummary,
           accentColor: AppColors.penalty,
@@ -1172,7 +1172,7 @@ class AppController extends ChangeNotifier {
         ChronicleEntry(
           id: _generateId('chr'),
           type: ChronicleEventType.achievementUnlocked,
-          title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+          title: 'Challenge Cleared: ${trialCheck.clearedTrial!.title}',
           detail:
               '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
           timestamp: now,
@@ -1559,7 +1559,7 @@ class AppController extends ChangeNotifier {
             ChronicleEntry(
               id: _generateId('chr'),
               type: ChronicleEventType.achievementUnlocked,
-              title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+              title: 'Challenge Cleared: ${trialCheck.clearedTrial!.title}',
               detail:
                   '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
               timestamp: now,
@@ -1674,7 +1674,7 @@ class AppController extends ChangeNotifier {
           ChronicleEntry(
             id: _generateId('chr'),
             type: ChronicleEventType.achievementUnlocked,
-            title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+            title: 'Challenge Cleared: ${trialCheck.clearedTrial!.title}',
             detail:
                 '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
             timestamp: now,
@@ -1804,7 +1804,7 @@ class AppController extends ChangeNotifier {
     await _syncNotifications();
     await _feedbackService.onObjectiveRegistered(_snapshot.settings);
     _pushNotice(
-      tag: 'TRIAL ACCEPTED',
+      tag: 'CHALLENGE ACCEPTED',
       message: accepted.title,
       detail:
           '${accepted.objectiveRequirementText} · ${accepted.durationDays}d limit',
@@ -1831,7 +1831,7 @@ class AppController extends ChangeNotifier {
     await _syncNotifications();
     await _feedbackService.onObjectiveRegistered(_snapshot.settings);
     _pushNotice(
-      tag: 'TRIAL FORFEITED',
+      tag: 'CHALLENGE FORFEITED',
       message: '${current.title} abandoned.',
       detail: resolution.summary,
       accentColor: AppColors.penalty,
@@ -1849,7 +1849,7 @@ class AppController extends ChangeNotifier {
     await _persist();
     await _syncNotifications();
     _pushNotice(
-      tag: 'TRIAL FAILED',
+      tag: 'CHALLENGE FAILED',
       message: '${result.failedTrial!.title} expired.',
       detail: result.failureSummary,
       accentColor: AppColors.penalty,
@@ -1936,7 +1936,7 @@ class AppController extends ChangeNotifier {
         .toList();
     final updatedHistory = [resolvedTrial, ...board.history].take(20).toList();
 
-    final label = isForfeit ? 'Trial Forfeited' : 'Trial Failed';
+    final label = isForfeit ? 'Challenge Forfeited' : 'Challenge Failed';
     final deLevelNote = deduction.didAttributeDeLevel
         ? ' · ${targetAttr.name} Lv.${deduction.attributePreviousLevel}→Lv.${deduction.attributeNewLevel}'
         : '';
@@ -1959,7 +1959,7 @@ class AppController extends ChangeNotifier {
           type: ChronicleEventType.levelDown,
           title: '${targetAttr.name} De-leveled',
           detail:
-              'Lv. ${deduction.attributePreviousLevel} → Lv. ${deduction.attributeNewLevel} (Trial Penalty)',
+              'Lv. ${deduction.attributePreviousLevel} → Lv. ${deduction.attributeNewLevel} (Challenge Penalty)',
           timestamp: now,
           attributeId: targetAttr.id,
         ),
@@ -1969,7 +1969,7 @@ class AppController extends ChangeNotifier {
           type: ChronicleEventType.levelDown,
           title: 'Character De-leveled',
           detail:
-              'Lv. ${deduction.characterPreviousLevel} → Lv. ${deduction.characterNewLevel} (Trial Penalty)',
+              'Lv. ${deduction.characterPreviousLevel} → Lv. ${deduction.characterNewLevel} (Challenge Penalty)',
           timestamp: now,
         ),
     ];
@@ -2075,7 +2075,7 @@ class AppController extends ChangeNotifier {
     final completionLog = ActivityCompletion(
       id: _generateId('cmp'),
       activityId: 'trial_${cleared.id}',
-      activityTitleSnapshot: 'Trial Cleared: ${cleared.title}',
+      activityTitleSnapshot: 'Challenge Cleared: ${cleared.title}',
       activityType: ActivityType.task,
       attributeId: attr.id,
       attributeNameSnapshot: attr.name,
@@ -2247,7 +2247,7 @@ class AppController extends ChangeNotifier {
 
     if (clearedTrial != null) {
       _pushNotice(
-        tag: 'TRIAL CLEARED',
+        tag: 'CHALLENGE CLEARED',
         message: '${clearedTrial.title} completed!',
         detail:
             '+${clearedTrial.rewardXp} Bonus XP · ${clearedTrial.attributeNameSnapshot}',

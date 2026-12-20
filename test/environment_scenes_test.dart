@@ -302,7 +302,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Awards'), findsOneWidget);
+    expect(find.text('Titles'), findsOneWidget);
     expect(find.text('Scenes'), findsNothing);
     expect(tester.takeException(), isNull);
   });

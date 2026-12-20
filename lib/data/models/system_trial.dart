@@ -90,9 +90,9 @@ class SystemTrial {
   }
 
   String get typeBadgeLabel => switch (objectiveType) {
-        TrialObjectiveType.levelGain => 'ASCENSION TRIAL',
-        TrialObjectiveType.attributeXp => 'MASTERY TRIAL',
-        TrialObjectiveType.attributeCompletions => 'EXERCISE TRIAL',
+        TrialObjectiveType.levelGain => 'ASCENSION CHALLENGE',
+        TrialObjectiveType.attributeXp => 'MASTERY CHALLENGE',
+        TrialObjectiveType.attributeCompletions => 'EXERCISE CHALLENGE',
       };
 
   String get shortObjectiveLabel => switch (objectiveType) {
@@ -202,7 +202,7 @@ class SystemTrial {
     return SystemTrial(
       id: json['id'] as String? ?? 'trial_unknown',
       weekKey: json['weekKey'] as String? ?? '',
-      title: json['title'] as String? ?? 'System Trial',
+      title: json['title'] as String? ?? 'System Challenge',
       description: json['description'] as String? ?? '',
       objectiveType: objectiveType,
       attributeKey: json['attributeKey'] as String? ?? 'strength',
@@ -361,7 +361,7 @@ class TrialBoardState {
       weekKey: key,
       title: _sessionTrialTitle(attrC.key, attrC.name),
       description:
-          'Complete $targetSessions ${attrC.name} objectives within 7 days to pass the exercise.',
+          'Complete $targetSessions ${attrC.name} objectives within 7 days to clear the challenge.',
       objectiveType: TrialObjectiveType.attributeCompletions,
       attributeKey: attrC.key,
       attributeId: attrC.id,
@@ -382,12 +382,12 @@ class TrialBoardState {
 
   static String _levelTrialTitle(String key, String name) {
     return switch (key) {
-      'strength' => 'Combat Readiness Trial',
-      'intelligence' => 'Arcane Breakthrough Trial',
+      'strength' => 'Combat Readiness Challenge',
+      'intelligence' => 'Arcane Breakthrough Challenge',
       'discipline' => 'Iron Will Ascension',
-      'soul' => 'Spirit Awakening Trial',
-      'achievement' => 'Vanguard Milestone Trial',
-      _ => '$name Ascension Trial',
+      'soul' => 'Spirit Awakening Challenge',
+      'achievement' => 'Vanguard Milestone Challenge',
+      _ => '$name Ascension Challenge',
     };
   }
 
@@ -396,9 +396,9 @@ class TrialBoardState {
       'strength' => 'Physical Forge Surge',
       'intelligence' => 'Deep Study Protocol',
       'discipline' => 'Order & Focus Surge',
-      'soul' => 'Soul Tempering Trial',
-      'achievement' => 'Glory Pursuit Trial',
-      _ => '$name Mastery Trial',
+      'soul' => 'Soul Tempering Challenge',
+      'achievement' => 'Glory Pursuit Challenge',
+      _ => '$name Mastery Challenge',
     };
   }
 

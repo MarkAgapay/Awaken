@@ -526,7 +526,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                             children: [
                               _HudIconButton(
                                 key: const ValueKey('hud_achievements_button'),
-                                tooltip: 'Achievements, Titles, Auras & Daily',
+                                tooltip: 'Titles, Auras, Challenges & Daily',
                                 icon: Icons.emoji_events_outlined,
                                 accentColor: AppColors.warning,
                                 showNotificationDot: claimableDaily > 0,
@@ -565,8 +565,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                   key: const ValueKey('active_trial_hud_pill'),
                                   onTap: () => _showProgressionHub(
                                     context,
-                                    initialTab: 4,
-                                    initialDailySubTab: 1,
+                                    initialTab: 2,
                                   ),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
@@ -594,7 +593,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                                         const SizedBox(width: 6),
                                         Flexible(
                                           child: Text(
-                                            'TRIAL · ${trialAttr.shortCode} ${activeTrial.shortObjectiveLabel} ($trialProgress/${activeTrial.targetValue})',
+                                            'CHALLENGE · ${trialAttr.shortCode} ${activeTrial.shortObjectiveLabel} ($trialProgress/${activeTrial.targetValue})',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: AppTypography.caption.copyWith(
@@ -724,14 +723,12 @@ class _CharacterScreenState extends State<CharacterScreen> {
   void _showProgressionHub(
     BuildContext context, {
     int initialTab = 0,
-    int initialDailySubTab = 0,
   }) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => ProgressionHubSheet(
         initialTab: initialTab,
-        initialDailySubTab: initialDailySubTab,
       ),
     );
   }
