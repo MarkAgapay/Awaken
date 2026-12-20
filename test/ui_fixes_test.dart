@@ -256,7 +256,7 @@ void main() {
         attributeId: 'attr_discipline',
         attributeNameSnapshot: 'Discipline',
         xpAwarded: 20,
-        completedAt: now.subtract(const Duration(hours: 2)),
+        completedAt: DateTime(now.year, now.month, now.day),
       ),
     ];
 

@@ -9,6 +9,7 @@ import 'daily_directive.dart';
 import 'environment_scene.dart';
 import 'honor_badge.dart';
 import 'system_settings.dart';
+import 'system_trial.dart';
 
 /// Complete persisted state envelope with schema versioning and offline backup support.
 ///
@@ -31,6 +32,7 @@ class AppSnapshot {
     this.environments = const [],
     required this.honorBadges,
     required this.dailyDirective,
+    this.trialBoard,
     required this.totalFocusMinutes,
     required this.dailyDirectivesCleared,
     this.consecutiveSlips = 0,
@@ -38,7 +40,7 @@ class AppSnapshot {
     required this.settings,
   });
 
-  static const int currentSchemaVersion = 11;
+  static const int currentSchemaVersion = 12;
 
   final int schemaVersion;
   final DateTime lastModifiedAt;
@@ -54,6 +56,7 @@ class AppSnapshot {
   final List<EnvironmentScene> environments;
   final List<HonorBadge> honorBadges;
   final DailyDirectiveState dailyDirective;
+  final TrialBoardState? trialBoard;
   final int totalFocusMinutes;
   final int dailyDirectivesCleared;
   final int consecutiveSlips;
@@ -62,13 +65,14 @@ class AppSnapshot {
 
   factory AppSnapshot.initial({DateTime? now}) {
     final timestamp = now ?? DateTime.now();
+    final defaultAttributes = CharacterAttribute.defaults(now: timestamp);
     return AppSnapshot(
       schemaVersion: currentSchemaVersion,
       lastModifiedAt: timestamp,
       lastSyncedAt: null,
       onboardingCompleted: false,
       character: CharacterProfile.initial(now: timestamp),
-      attributes: CharacterAttribute.defaults(now: timestamp),
+      attributes: defaultAttributes,
       activities: const [],
       completions: const [],
       chronicleEntries: const [],
@@ -77,6 +81,10 @@ class AppSnapshot {
       environments: EnvironmentScene.catalog(initialUnlockTime: timestamp),
       honorBadges: HonorBadge.catalog(),
       dailyDirective: DailyDirectiveState.forDate(timestamp),
+      trialBoard: TrialBoardState.forWeek(
+        attributes: defaultAttributes,
+        now: timestamp,
+      ),
       totalFocusMinutes: 0,
       dailyDirectivesCleared: 0,
       consecutiveSlips: 0,
@@ -99,6 +107,7 @@ class AppSnapshot {
     List<EnvironmentScene>? environments,
     List<HonorBadge>? honorBadges,
     DailyDirectiveState? dailyDirective,
+    TrialBoardState? trialBoard,
     int? totalFocusMinutes,
     int? dailyDirectivesCleared,
     int? consecutiveSlips,
@@ -120,6 +129,7 @@ class AppSnapshot {
       environments: environments ?? this.environments,
       honorBadges: honorBadges ?? this.honorBadges,
       dailyDirective: dailyDirective ?? this.dailyDirective,
+      trialBoard: trialBoard ?? this.trialBoard,
       totalFocusMinutes: totalFocusMinutes ?? this.totalFocusMinutes,
       dailyDirectivesCleared:
           dailyDirectivesCleared ?? this.dailyDirectivesCleared,
@@ -145,6 +155,7 @@ class AppSnapshot {
       'environments': environments.map((e) => e.toJson()).toList(),
       'honorBadges': honorBadges.map((e) => e.toJson()).toList(),
       'dailyDirective': dailyDirective.toJson(),
+      if (trialBoard != null) 'trialBoard': trialBoard!.toJson(),
       'totalFocusMinutes': totalFocusMinutes,
       'dailyDirectivesCleared': dailyDirectivesCleared,
       'consecutiveSlips': consecutiveSlips,
@@ -266,9 +277,19 @@ class AppSnapshot {
         <HonorBadge>[];
     final mergedBadges = _mergeBadges(savedBadges);
 
+    final resolvedAttributes = rawAttributes.isEmpty
+        ? CharacterAttribute.defaults(now: now)
+        : rawAttributes;
+
     final dailyDirective = DailyDirectiveState.fromJson(
       json['dailyDirective'] as Map<String, dynamic>?,
       now,
+    );
+
+    final trialBoard = TrialBoardState.fromJson(
+      json['trialBoard'] as Map<String, dynamic>?,
+      attributes: resolvedAttributes,
+      now: now,
     );
 
     final hasExistingProgress = character.totalXp > 0 ||
@@ -286,9 +307,7 @@ class AppSnapshot {
           : null,
       onboardingCompleted: onboardingCompleted,
       character: character,
-      attributes: rawAttributes.isEmpty
-          ? CharacterAttribute.defaults(now: now)
-          : rawAttributes,
+      attributes: resolvedAttributes,
       activities: rawActivities,
       completions: rawCompletions,
       chronicleEntries: chronicleEntries,
@@ -297,6 +316,7 @@ class AppSnapshot {
       environments: mergedEnvironments,
       honorBadges: mergedBadges,
       dailyDirective: dailyDirective,
+      trialBoard: trialBoard,
       totalFocusMinutes: (json['totalFocusMinutes'] as num?)?.toInt() ?? 0,
       dailyDirectivesCleared:
           (json['dailyDirectivesCleared'] as num?)?.toInt() ?? 0,

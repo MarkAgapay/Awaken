@@ -9,16 +9,19 @@ import '../../../data/models/aura_style.dart';
 import '../../../data/models/honor_badge.dart';
 import '../../../state/app_scope.dart';
 import 'daily_directive_board.dart';
+import 'system_trials_board.dart';
 
-/// Unified Achievements, Titles, Auras, Badges, and Daily Directives modal
-/// opened from the Top-Right HUD button.
+/// Unified Achievements, Titles, Auras, Badges, Daily Directives & System Trials
+/// modal opened from the Top-Right HUD button.
 class ProgressionHubSheet extends StatefulWidget {
   const ProgressionHubSheet({
     super.key,
     this.initialTab = 0,
+    this.initialDailySubTab = 0,
   });
 
   final int initialTab;
+  final int initialDailySubTab;
 
   @override
   State<ProgressionHubSheet> createState() => _ProgressionHubSheetState();
@@ -26,12 +29,14 @@ class ProgressionHubSheet extends StatefulWidget {
 
 class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
   late int _selectedTab;
+  late int _dailySubTab;
   String? _categoryFilter;
 
   @override
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab;
+    _dailySubTab = widget.initialDailySubTab;
   }
 
   bool _matchesCategory(String category) {
@@ -48,6 +53,7 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
     final badges = controller.honorBadges;
     final auraColor = controller.activeAuraColor;
     final claimableDaily = controller.claimableDailyDirectiveCount;
+    final activeTrial = controller.activeTrial;
 
     final filteredAchievements =
         achievements.where((a) => _matchesCategory(a.category)).toList();
@@ -65,7 +71,9 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
       1 => '${controller.unlockedTitles.length} TITLES',
       2 => '$unlockedAuras / ${auras.length} AURAS',
       3 => '$unlockedBadges / ${badges.length} BADGES',
-      _ => claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY',
+      _ => _dailySubTab == 1
+          ? (activeTrial != null ? '1 ACTIVE' : '3 TRIALS')
+          : (claimableDaily > 0 ? '$claimableDaily READY' : 'DAILY'),
     };
 
     return SafeArea(
@@ -226,13 +234,53 @@ class _ProgressionHubSheetState extends State<ProgressionHubSheet> {
               const SizedBox(height: 10),
             ],
 
+            // Sub-tab switcher for Daily Directives vs Voluntary System Trials
+            if (_selectedTab == 4) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _FilterPill(
+                        key: const ValueKey('daily_subtab_directives'),
+                        label: claimableDaily > 0
+                            ? 'Directives ($claimableDaily)'
+                            : 'Directives',
+                        color: auraColor,
+                        selected: _dailySubTab == 0,
+                        centered: true,
+                        onTap: () => setState(() => _dailySubTab = 0),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _FilterPill(
+                        key: const ValueKey('daily_subtab_trials'),
+                        label: activeTrial != null
+                            ? 'System Trials (Active)'
+                            : 'System Trials (3)',
+                        color: activeTrial != null
+                            ? AppColors.warning
+                            : AppColors.iceBlue,
+                        selected: _dailySubTab == 1,
+                        centered: true,
+                        onTap: () => setState(() => _dailySubTab = 1),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             Expanded(
               child: switch (_selectedTab) {
                 0 => _buildAchievementsList(context, filteredAchievements),
                 1 => _buildTitlesList(context),
                 2 => _buildAurasList(context, filteredAuras),
                 3 => _buildBadgesGrid(filteredBadges),
-                _ => const DailyDirectiveBoard(),
+                _ => _dailySubTab == 1
+                    ? const SystemTrialsBoard()
+                    : const DailyDirectiveBoard(),
               },
             ),
           ],
@@ -861,16 +909,19 @@ class _HubTabButton extends StatelessWidget {
 
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
+    super.key,
     required this.label,
     required this.color,
     required this.selected,
     required this.onTap,
+    this.centered = false,
   });
 
   final String label;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -878,6 +929,7 @@ class _FilterPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(
+        alignment: centered ? Alignment.center : null,
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
@@ -888,6 +940,8 @@ class _FilterPill extends StatelessWidget {
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: AppTypography.caption.copyWith(
             color: selected ? color : AppColors.textSecondary,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,

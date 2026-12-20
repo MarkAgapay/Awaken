@@ -18,6 +18,7 @@ import '../../data/models/daily_directive.dart';
 import '../../data/models/environment_scene.dart';
 import '../../data/models/honor_badge.dart';
 import '../../data/models/system_settings.dart';
+import '../../data/models/system_trial.dart';
 import '../../data/repositories/app_data_repository.dart';
 import '../../domain/services/local_notification_service.dart';
 import '../../domain/services/progression_service.dart';
@@ -184,14 +185,67 @@ class AppController extends ChangeNotifier {
     return _snapshot.dailyDirective;
   }
 
-  /// Counts today's genuine activity completions (excluding directive rewards)
-  /// so Daily Directives cannot self-trigger.
+  /// Current weekly System Trial board (3 voluntary offers + optional active trial).
+  TrialBoardState get trialBoard {
+    final now = DateTime.now();
+    final existing = _snapshot.trialBoard;
+    if (existing == null) {
+      return TrialBoardState.forWeek(attributes: _snapshot.attributes, now: now);
+    }
+    return existing.refreshForWeekIfNeeded(
+      attributes: _snapshot.attributes,
+      now: now,
+    );
+  }
+
+  SystemTrial? get activeTrial => trialBoard.activeTrial;
+  List<SystemTrial> get trialOffers => List.unmodifiable(trialBoard.offers);
+  int get trialsCleared => trialBoard.trialsCleared;
+  int get trialsFailed => trialBoard.trialsFailed;
+
+  /// Computes current progress toward [trial.targetValue].
+  int trialProgressFor(SystemTrial trial) {
+    if (trial.isResolved) {
+      return trial.progressCount.clamp(0, trial.targetValue);
+    }
+    if (!trial.isActive) return 0;
+
+    return switch (trial.objectiveType) {
+      TrialObjectiveType.levelGain => (attributeById(trial.attributeId).level -
+              trial.baselineAttributeLevel)
+          .clamp(0, trial.targetValue),
+      TrialObjectiveType.attributeXp =>
+        trial.progressCount.clamp(0, trial.targetValue),
+      TrialObjectiveType.attributeCompletions =>
+        trial.progressCount.clamp(0, trial.targetValue),
+    };
+  }
+
+  double trialProgressRatio(SystemTrial trial) {
+    if (trial.targetValue <= 0) return 0;
+    return (trialProgressFor(trial) / trial.targetValue).clamp(0.0, 1.0);
+  }
+
+  /// Pure preview of the XP deduction & potential de-leveling for failing or
+  /// forfeiting [trial] (in addition to Attribute Fatigue & Fractured Aura).
+  ProgressionDeductionResult previewTrialPenalty(SystemTrial trial) {
+    final attr = attributeById(trial.attributeId);
+    return _progressionService.deductExperience(
+      character: _snapshot.character,
+      attribute: attr,
+      xpPenalty: trial.penaltyXp,
+    );
+  }
+
+  /// Counts today's genuine activity completions (excluding directive & trial
+  /// rewards) so Daily Directives cannot self-trigger.
   int get _directiveEligibleCompletionsToday {
     final now = DateTime.now();
     return _snapshot.completions.where((c) {
       return _isSameDay(c.completedAt, now) &&
           c.xpAwarded > 0 &&
-          !c.activityId.startsWith('daily_');
+          !c.activityId.startsWith('daily_') &&
+          !c.activityId.startsWith('trial_');
     }).length;
   }
 
@@ -201,7 +255,8 @@ class AppController extends ChangeNotifier {
         .where(
           (c) =>
               _isSameDay(c.completedAt, now) &&
-              !c.activityId.startsWith('daily_'),
+              !c.activityId.startsWith('daily_') &&
+              !c.activityId.startsWith('trial_'),
         )
         .fold<int>(0, (sum, c) => sum + c.xpAwarded);
   }
@@ -442,13 +497,41 @@ class AppController extends ChangeNotifier {
 
     try {
       _snapshot = await _repository.loadSnapshot();
-      final reconciled = _reconcileMilestones(_snapshot, DateTime.now());
+      final now = DateTime.now();
+      var dirty = false;
+
+      final refreshedBoard = (_snapshot.trialBoard ??
+              TrialBoardState.forWeek(attributes: _snapshot.attributes, now: now))
+          .refreshForWeekIfNeeded(attributes: _snapshot.attributes, now: now);
+      if (!identical(refreshedBoard, _snapshot.trialBoard)) {
+        _snapshot = _snapshot.copyWith(trialBoard: refreshedBoard);
+        dirty = true;
+      }
+
+      final expiredResolution = _resolveExpiredTrialIfNeeded(_snapshot, now);
+      if (expiredResolution.didExpire) {
+        _snapshot = expiredResolution.snapshot;
+        dirty = true;
+      }
+
+      final reconciled = _reconcileMilestones(_snapshot, now);
       if (reconciled.changed) {
         _snapshot = reconciled.snapshot;
+        dirty = true;
+      }
+      if (dirty) {
         await _persist();
       }
       await _notificationService.initialize();
       await _syncNotifications();
+      if (expiredResolution.failedTrial != null) {
+        _pushNotice(
+          tag: 'TRIAL FAILED',
+          message: '${expiredResolution.failedTrial!.title} expired.',
+          detail: expiredResolution.failureSummary,
+          accentColor: AppColors.penalty,
+        );
+      }
     } catch (_) {
       _errorMessage = 'Failed to load local System data. Using fresh profile.';
       _snapshot = AppSnapshot.initial();
@@ -723,6 +806,7 @@ class AppController extends ChangeNotifier {
       settings: _snapshot.settings,
       activities: _snapshot.activities,
     );
+    await _notificationService.syncTrialReminder(activeTrial);
   }
 
   /// Exports full local progression state as a portable JSON backup string.
@@ -954,6 +1038,14 @@ class AppController extends ChangeNotifier {
 
     final safeQty = quantity < 1 ? 1 : quantity;
     final now = DateTime.now();
+
+    // If an active trial already passed its deadline before this completion,
+    // settle the expired trial first so late completions don't bypass expiry.
+    final expiredCheck = _resolveExpiredTrialIfNeeded(_snapshot, now);
+    if (expiredCheck.didExpire) {
+      _snapshot = expiredCheck.snapshot;
+    }
+
     final targetAttribute = attributeById(activity.attributeId);
 
     var xpToAward = activity.xpReward;
@@ -1044,6 +1136,28 @@ class AppController extends ChangeNotifier {
       isAuraFractured: false,
     );
 
+    final trialCheck = _evaluateActiveTrialProgress(
+      snapshot: nextSnapshot,
+      attributeId: targetAttribute.id,
+      xpAwarded: awardResult.xpAwarded,
+      isRealCompletion: true,
+      now: now,
+    );
+    nextSnapshot = trialCheck.snapshot;
+
+    final combinedAwardResult = trialCheck.trialAwardResult == null
+        ? awardResult
+        : ProgressionAwardResult(
+            updatedCharacter: trialCheck.trialAwardResult!.updatedCharacter,
+            updatedAttribute: trialCheck.trialAwardResult!.updatedAttribute,
+            xpAwarded:
+                awardResult.xpAwarded + trialCheck.trialAwardResult!.xpAwarded,
+            levelUpEvents: [
+              ...awardResult.levelUpEvents,
+              ...trialCheck.trialAwardResult!.levelUpEvents,
+            ],
+          );
+
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
     nextSnapshot = milestoneCheck.snapshot;
 
@@ -1054,6 +1168,17 @@ class AppController extends ChangeNotifier {
     final tagSuffix = statusTags.isEmpty ? '' : ' (${statusTags.join(' · ')})';
 
     final newLogs = <ChronicleEntry>[
+      if (trialCheck.clearedTrial != null)
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.achievementUnlocked,
+          title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+          detail:
+              '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
+          timestamp: now,
+          attributeId: trialCheck.clearedTrial!.attributeId,
+          xpDelta: trialCheck.clearedTrial!.rewardXp,
+        ),
       ChronicleEntry(
         id: _generateId('chr'),
         type: ChronicleEventType.taskCompleted,
@@ -1065,7 +1190,7 @@ class AppController extends ChangeNotifier {
         xpDelta: awardResult.xpAwarded,
       ),
       ..._chronicleEntriesForEvents(
-        awardResult: awardResult,
+        awardResult: combinedAwardResult,
         newAchievements: milestoneCheck.newAchievements,
         timestamp: now,
       ),
@@ -1080,14 +1205,17 @@ class AppController extends ChangeNotifier {
     _snapshot = nextSnapshot;
 
     await _persist();
-    if (activity.isTask && activity.hasReminder) {
+    if ((activity.isTask && activity.hasReminder) ||
+        trialCheck.clearedTrial != null ||
+        expiredCheck.didExpire) {
       await _syncNotifications();
     }
     await _dispatchProgressionFeedback(
-      awardResult: awardResult,
+      awardResult: combinedAwardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
       newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
+      clearedTrial: trialCheck.clearedTrial,
       fallbackNoticeTag: partialProgressDetail != null
           ? 'PROGRESS LOGGED'
           : (wasFractured
@@ -1400,11 +1528,44 @@ class AppController extends ChangeNotifier {
       completions: [log, ..._snapshot.completions],
     );
 
+    final trialCheck = _evaluateActiveTrialProgress(
+      snapshot: nextSnapshot,
+      attributeId: targetAttribute.id,
+      xpAwarded: item.rewardXp,
+      isRealCompletion: false,
+      now: now,
+    );
+    nextSnapshot = trialCheck.snapshot;
+
+    final combinedAwardResult = trialCheck.trialAwardResult == null
+        ? awardResult
+        : ProgressionAwardResult(
+            updatedCharacter: trialCheck.trialAwardResult!.updatedCharacter,
+            updatedAttribute: trialCheck.trialAwardResult!.updatedAttribute,
+            xpAwarded:
+                awardResult.xpAwarded + trialCheck.trialAwardResult!.xpAwarded,
+            levelUpEvents: [
+              ...awardResult.levelUpEvents,
+              ...trialCheck.trialAwardResult!.levelUpEvents,
+            ],
+          );
+
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
     nextSnapshot = milestoneCheck.snapshot.copyWith(
       chronicleEntries: _prependChronicle(
         milestoneCheck.snapshot.chronicleEntries,
         [
+          if (trialCheck.clearedTrial != null)
+            ChronicleEntry(
+              id: _generateId('chr'),
+              type: ChronicleEventType.achievementUnlocked,
+              title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+              detail:
+                  '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
+              timestamp: now,
+              attributeId: trialCheck.clearedTrial!.attributeId,
+              xpDelta: trialCheck.clearedTrial!.rewardXp,
+            ),
           ChronicleEntry(
             id: _generateId('chr'),
             type: ChronicleEventType.taskCompleted,
@@ -1415,7 +1576,7 @@ class AppController extends ChangeNotifier {
             xpDelta: item.rewardXp,
           ),
           ..._chronicleEntriesForEvents(
-            awardResult: awardResult,
+            awardResult: combinedAwardResult,
             newAchievements: milestoneCheck.newAchievements,
             timestamp: now,
           ),
@@ -1425,11 +1586,15 @@ class AppController extends ChangeNotifier {
     _snapshot = nextSnapshot;
 
     await _persist();
+    if (trialCheck.clearedTrial != null) {
+      await _syncNotifications();
+    }
     await _dispatchProgressionFeedback(
-      awardResult: awardResult,
+      awardResult: combinedAwardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
       newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
+      clearedTrial: trialCheck.clearedTrial,
       fallbackNoticeTag: 'DIRECTIVE CLAIMED',
       fallbackNoticeMessage: 'Daily directive reward acquired.',
       fallbackNoticeDetail:
@@ -1479,16 +1644,58 @@ class AppController extends ChangeNotifier {
       completions: [log, ..._snapshot.completions],
     );
 
+    final trialCheck = _evaluateActiveTrialProgress(
+      snapshot: nextSnapshot,
+      attributeId: targetAttribute.id,
+      xpAwarded: currentDirective.fullClearBonusXp,
+      isRealCompletion: false,
+      now: now,
+    );
+    nextSnapshot = trialCheck.snapshot;
+
+    final combinedAwardResult = trialCheck.trialAwardResult == null
+        ? awardResult
+        : ProgressionAwardResult(
+            updatedCharacter: trialCheck.trialAwardResult!.updatedCharacter,
+            updatedAttribute: trialCheck.trialAwardResult!.updatedAttribute,
+            xpAwarded:
+                awardResult.xpAwarded + trialCheck.trialAwardResult!.xpAwarded,
+            levelUpEvents: [
+              ...awardResult.levelUpEvents,
+              ...trialCheck.trialAwardResult!.levelUpEvents,
+            ],
+          );
+
     final milestoneCheck = _reconcileMilestones(nextSnapshot, now);
     nextSnapshot = milestoneCheck.snapshot;
+    if (trialCheck.clearedTrial != null) {
+      nextSnapshot = nextSnapshot.copyWith(
+        chronicleEntries: _prependChronicle(nextSnapshot.chronicleEntries, [
+          ChronicleEntry(
+            id: _generateId('chr'),
+            type: ChronicleEventType.achievementUnlocked,
+            title: 'Trial Cleared: ${trialCheck.clearedTrial!.title}',
+            detail:
+                '+${trialCheck.clearedTrial!.rewardXp} Bonus XP · ${trialCheck.clearedTrial!.attributeNameSnapshot}',
+            timestamp: now,
+            attributeId: trialCheck.clearedTrial!.attributeId,
+            xpDelta: trialCheck.clearedTrial!.rewardXp,
+          ),
+        ]),
+      );
+    }
     _snapshot = nextSnapshot;
 
     await _persist();
+    if (trialCheck.clearedTrial != null) {
+      await _syncNotifications();
+    }
     await _dispatchProgressionFeedback(
-      awardResult: awardResult,
+      awardResult: combinedAwardResult,
       newlyUnlockedAchievements: milestoneCheck.newAchievements,
       newlyUnlockedAuras: milestoneCheck.newAuras,
       newlyUnlockedEnvironments: milestoneCheck.newEnvironments,
+      clearedTrial: trialCheck.clearedTrial,
       fallbackNoticeTag: 'DAILY DIRECTIVE CLEARED',
       fallbackNoticeMessage: 'All daily directives completed.',
       fallbackNoticeDetail:
@@ -1546,6 +1753,353 @@ class AppController extends ChangeNotifier {
         );
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Voluntary System Trials
+  // ---------------------------------------------------------------------------
+
+  /// Accepts one of the 3 weekly System-offered voluntary Trials.
+  ///
+  /// Only 1 Trial can be active at a time. Captures the live baseline attribute
+  /// level/XP so progress is tracked accurately from acceptance until expiry.
+  Future<void> acceptTrial(String trialId, {DateTime? nowOverride}) async {
+    final now = nowOverride ?? DateTime.now();
+    final board = trialBoard;
+    if (board.activeTrial != null) return;
+
+    final offer = board.offers.where((t) => t.id == trialId).firstOrNull;
+    if (offer == null || !offer.isOffered) return;
+
+    final attr = attributeById(offer.attributeId);
+    final updatedDescription =
+        offer.objectiveType == TrialObjectiveType.levelGain
+            ? 'Increase ${attr.name} from Lv. ${attr.level} to Lv. ${attr.level + offer.targetValue} within ${offer.durationDays} days.'
+            : offer.description;
+
+    final accepted = offer.copyWith(
+      description: updatedDescription,
+      attributeNameSnapshot: attr.name,
+      status: TrialStatus.active,
+      baselineAttributeLevel: attr.level,
+      baselineAttributeTotalXp: attr.totalXp,
+      progressCount: 0,
+      acceptedAt: now,
+      expiresAt: now.add(Duration(days: offer.durationDays)),
+    );
+
+    final updatedOffers = board.offers
+        .map((o) => o.id == accepted.id ? accepted : o)
+        .toList();
+
+    _snapshot = _snapshot.copyWith(
+      lastModifiedAt: now,
+      trialBoard: board.copyWith(
+        offers: updatedOffers,
+        activeTrial: accepted,
+      ),
+    );
+
+    await _persist();
+    await _syncNotifications();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'TRIAL ACCEPTED',
+      message: accepted.title,
+      detail:
+          '${accepted.objectiveRequirementText} · ${accepted.durationDays}d limit',
+      accentColor: attr.color,
+    );
+  }
+
+  /// Voluntarily forfeits the currently active System Trial, applying the
+  /// contracted penalty (XP loss, Attribute Fatigue, and Fractured Aura).
+  Future<void> forfeitActiveTrial({DateTime? nowOverride}) async {
+    final now = nowOverride ?? DateTime.now();
+    final current = activeTrial;
+    if (current == null || !current.isActive) return;
+
+    final resolution = _applyTrialFailure(
+      snapshot: _snapshot,
+      trial: current,
+      isForfeit: true,
+      now: now,
+    );
+
+    _snapshot = resolution.snapshot;
+    await _persist();
+    await _syncNotifications();
+    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    _pushNotice(
+      tag: 'TRIAL FORFEITED',
+      message: '${current.title} abandoned.',
+      detail: resolution.summary,
+      accentColor: AppColors.penalty,
+    );
+  }
+
+  /// Checks whether the active Trial has passed its deadline and applies the
+  /// failure penalty if expired. Returns `true` if a Trial failed.
+  Future<bool> checkTrialDeadlines({DateTime? nowOverride}) async {
+    final now = nowOverride ?? DateTime.now();
+    final result = _resolveExpiredTrialIfNeeded(_snapshot, now);
+    if (!result.didExpire) return false;
+
+    _snapshot = result.snapshot;
+    await _persist();
+    await _syncNotifications();
+    _pushNotice(
+      tag: 'TRIAL FAILED',
+      message: '${result.failedTrial!.title} expired.',
+      detail: result.failureSummary,
+      accentColor: AppColors.penalty,
+    );
+    return true;
+  }
+
+  ({
+    AppSnapshot snapshot,
+    bool didExpire,
+    SystemTrial? failedTrial,
+    String failureSummary,
+  }) _resolveExpiredTrialIfNeeded(AppSnapshot input, DateTime now) {
+    final board = input.trialBoard;
+    final current = board?.activeTrial;
+    if (board == null || current == null || !current.isExpiredAt(now)) {
+      return (
+        snapshot: input,
+        didExpire: false,
+        failedTrial: null,
+        failureSummary: '',
+      );
+    }
+
+    final failure = _applyTrialFailure(
+      snapshot: input,
+      trial: current,
+      isForfeit: false,
+      now: now,
+    );
+
+    return (
+      snapshot: failure.snapshot,
+      didExpire: true,
+      failedTrial: current,
+      failureSummary: failure.summary,
+    );
+  }
+
+  ({AppSnapshot snapshot, String summary}) _applyTrialFailure({
+    required AppSnapshot snapshot,
+    required SystemTrial trial,
+    required bool isForfeit,
+    required DateTime now,
+  }) {
+    final targetAttr = snapshot.attributes.firstWhere(
+      (a) => a.id == trial.attributeId,
+      orElse: () => snapshot.attributes.first,
+    );
+
+    final deduction = _progressionService.deductExperience(
+      character: snapshot.character,
+      attribute: targetAttr,
+      xpPenalty: trial.penaltyXp,
+      timestamp: now,
+    );
+
+    final fatiguedAttr = deduction.updatedAttribute.copyWith(isFatigued: true);
+    final updatedAttributes = snapshot.attributes
+        .map((a) => a.id == targetAttr.id ? fatiguedAttr : a)
+        .toList();
+
+    final finalStatus = isForfeit ? TrialStatus.forfeited : TrialStatus.failed;
+    final finalProgress = switch (trial.objectiveType) {
+      TrialObjectiveType.levelGain =>
+        (targetAttr.level - trial.baselineAttributeLevel)
+            .clamp(0, trial.targetValue),
+      TrialObjectiveType.attributeXp =>
+        trial.progressCount.clamp(0, trial.targetValue),
+      TrialObjectiveType.attributeCompletions =>
+        trial.progressCount.clamp(0, trial.targetValue),
+    };
+
+    final resolvedTrial = trial.copyWith(
+      status: finalStatus,
+      progressCount: finalProgress,
+      resolvedAt: now,
+    );
+
+    final board = snapshot.trialBoard ??
+        TrialBoardState.forWeek(attributes: snapshot.attributes, now: now);
+    final updatedOffers = board.offers
+        .map((o) => o.id == resolvedTrial.id ? resolvedTrial : o)
+        .toList();
+    final updatedHistory = [resolvedTrial, ...board.history].take(20).toList();
+
+    final label = isForfeit ? 'Trial Forfeited' : 'Trial Failed';
+    final deLevelNote = deduction.didAttributeDeLevel
+        ? ' · ${targetAttr.name} Lv.${deduction.attributePreviousLevel}→Lv.${deduction.attributeNewLevel}'
+        : '';
+    final summary =
+        '-${deduction.xpDeducted} XP$deLevelNote · ${targetAttr.name} Fatigued · Fractured Aura';
+
+    final newLogs = <ChronicleEntry>[
+      ChronicleEntry(
+        id: _generateId('chr'),
+        type: ChronicleEventType.penaltyLogged,
+        title: '$label: ${trial.title}',
+        detail: summary,
+        timestamp: now,
+        attributeId: targetAttr.id,
+        xpDelta: -deduction.xpDeducted,
+      ),
+      if (deduction.didAttributeDeLevel)
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.levelDown,
+          title: '${targetAttr.name} De-leveled',
+          detail:
+              'Lv. ${deduction.attributePreviousLevel} → Lv. ${deduction.attributeNewLevel} (Trial Penalty)',
+          timestamp: now,
+          attributeId: targetAttr.id,
+        ),
+      if (deduction.didCharacterDeLevel)
+        ChronicleEntry(
+          id: _generateId('chr'),
+          type: ChronicleEventType.levelDown,
+          title: 'Character De-leveled',
+          detail:
+              'Lv. ${deduction.characterPreviousLevel} → Lv. ${deduction.characterNewLevel} (Trial Penalty)',
+          timestamp: now,
+        ),
+    ];
+
+    final updatedSnapshot = snapshot.copyWith(
+      lastModifiedAt: now,
+      character: deduction.updatedCharacter,
+      attributes: updatedAttributes,
+      isAuraFractured: true,
+      trialBoard: board.copyWith(
+        offers: updatedOffers,
+        clearActiveTrial: true,
+        history: updatedHistory,
+        trialsFailed: board.trialsFailed + 1,
+      ),
+      chronicleEntries: _prependChronicle(snapshot.chronicleEntries, newLogs),
+    );
+
+    return (snapshot: updatedSnapshot, summary: summary);
+  }
+
+  ({
+    AppSnapshot snapshot,
+    SystemTrial? clearedTrial,
+    ProgressionAwardResult? trialAwardResult,
+  }) _evaluateActiveTrialProgress({
+    required AppSnapshot snapshot,
+    required String attributeId,
+    required int xpAwarded,
+    required bool isRealCompletion,
+    required DateTime now,
+  }) {
+    final board = snapshot.trialBoard;
+    final current = board?.activeTrial;
+    if (board == null || current == null || !current.isActive) {
+      return (snapshot: snapshot, clearedTrial: null, trialAwardResult: null);
+    }
+    if (current.attributeId != attributeId) {
+      return (snapshot: snapshot, clearedTrial: null, trialAwardResult: null);
+    }
+
+    final attr = snapshot.attributes.firstWhere(
+      (a) => a.id == current.attributeId,
+      orElse: () => snapshot.attributes.first,
+    );
+
+    var nextProgressCount = current.progressCount;
+    switch (current.objectiveType) {
+      case TrialObjectiveType.levelGain:
+        nextProgressCount =
+            (attr.level - current.baselineAttributeLevel).clamp(0, current.targetValue);
+      case TrialObjectiveType.attributeXp:
+        if (xpAwarded > 0) {
+          nextProgressCount = current.progressCount + xpAwarded;
+        }
+      case TrialObjectiveType.attributeCompletions:
+        if (isRealCompletion) {
+          nextProgressCount = current.progressCount + 1;
+        }
+    }
+
+    final updatedActive = current.copyWith(progressCount: nextProgressCount);
+
+    // Not yet cleared -> persist updated progress
+    if (nextProgressCount < current.targetValue) {
+      final updatedOffers = board.offers
+          .map((o) => o.id == updatedActive.id ? updatedActive : o)
+          .toList();
+      return (
+        snapshot: snapshot.copyWith(
+          trialBoard: board.copyWith(
+            offers: updatedOffers,
+            activeTrial: updatedActive,
+          ),
+        ),
+        clearedTrial: null,
+        trialAwardResult: null,
+      );
+    }
+
+    // Trial Cleared! Award bonus XP immediately and record victory.
+    final rewardAward = _progressionService.awardExperience(
+      character: snapshot.character,
+      attribute: attr,
+      xpAmount: current.rewardXp,
+      timestamp: now,
+    );
+
+    final updatedAttributes = snapshot.attributes
+        .map((a) => a.id == attr.id ? rewardAward.updatedAttribute : a)
+        .toList();
+
+    final cleared = updatedActive.copyWith(
+      status: TrialStatus.completed,
+      progressCount: current.targetValue,
+      resolvedAt: now,
+    );
+    final updatedOffers = board.offers
+        .map((o) => o.id == cleared.id ? cleared : o)
+        .toList();
+    final updatedHistory = [cleared, ...board.history].take(20).toList();
+
+    final completionLog = ActivityCompletion(
+      id: _generateId('cmp'),
+      activityId: 'trial_${cleared.id}',
+      activityTitleSnapshot: 'Trial Cleared: ${cleared.title}',
+      activityType: ActivityType.task,
+      attributeId: attr.id,
+      attributeNameSnapshot: attr.name,
+      xpAwarded: cleared.rewardXp,
+      completedAt: now,
+    );
+
+    final updatedSnapshot = snapshot.copyWith(
+      character: rewardAward.updatedCharacter,
+      attributes: updatedAttributes,
+      completions: [completionLog, ...snapshot.completions],
+      trialBoard: board.copyWith(
+        offers: updatedOffers,
+        clearActiveTrial: true,
+        history: updatedHistory,
+        trialsCleared: board.trialsCleared + 1,
+      ),
+    );
+
+    return (
+      snapshot: updatedSnapshot,
+      clearedTrial: cleared,
+      trialAwardResult: rewardAward,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -1666,6 +2220,7 @@ class AppController extends ChangeNotifier {
     required List<Achievement> newlyUnlockedAchievements,
     required List<AuraStyle> newlyUnlockedAuras,
     List<EnvironmentScene> newlyUnlockedEnvironments = const [],
+    SystemTrial? clearedTrial,
     required String fallbackNoticeTag,
     required String fallbackNoticeMessage,
     required String fallbackNoticeDetail,
@@ -1690,7 +2245,15 @@ class AppController extends ChangeNotifier {
       await _feedbackService.onObjectiveCompleted(_snapshot.settings);
     }
 
-    if (newlyUnlockedAchievements.isNotEmpty) {
+    if (clearedTrial != null) {
+      _pushNotice(
+        tag: 'TRIAL CLEARED',
+        message: '${clearedTrial.title} completed!',
+        detail:
+            '+${clearedTrial.rewardXp} Bonus XP · ${clearedTrial.attributeNameSnapshot}',
+        accentColor: AppColors.warning,
+      );
+    } else if (newlyUnlockedAchievements.isNotEmpty) {
       final firstUnlock = newlyUnlockedAchievements.first;
       _pushNotice(
         tag: 'ACHIEVEMENT UNLOCKED',

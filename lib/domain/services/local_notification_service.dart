@@ -5,6 +5,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../data/models/activity.dart';
 import '../../data/models/system_settings.dart';
+import '../../data/models/system_trial.dart';
 
 /// Offline-safe local notification manager styled in the authoritative System voice.
 ///
@@ -15,6 +16,7 @@ class LocalNotificationService {
 
   static const int _dailyDirectiveNotificationId = 100;
   static const int _testNotificationId = 101;
+  static const int _trialDeadlineNotificationId = 102;
   static const String _channelId = 'project_awakening_system_reminders';
   static const String _channelName = 'System Directives & Reminders';
   static const String _channelDescription =
@@ -93,6 +95,45 @@ class LocalNotificationService {
       return true;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Schedules or cancels a single warning reminder before an active
+  /// voluntary System Trial expires.
+  Future<void> syncTrialReminder(SystemTrial? activeTrial) async {
+    if (!_initialized || kIsWeb) return;
+    try {
+      await _plugin.cancel(id: _trialDeadlineNotificationId);
+      if (activeTrial == null ||
+          !activeTrial.isActive ||
+          activeTrial.expiresAt == null) {
+        return;
+      }
+
+      final now = DateTime.now();
+      final expiresAt = activeTrial.expiresAt!;
+      if (!expiresAt.isAfter(now)) return;
+
+      final remaining = expiresAt.difference(now);
+      DateTime? reminderTime;
+      if (remaining > const Duration(hours: 25)) {
+        reminderTime = expiresAt.subtract(const Duration(hours: 24));
+      } else if (remaining > const Duration(hours: 2)) {
+        reminderTime = expiresAt.subtract(const Duration(hours: 1));
+      }
+      if (reminderTime == null) return;
+
+      await _plugin.zonedSchedule(
+        id: _trialDeadlineNotificationId,
+        title: '[ SYSTEM TRIAL · DEADLINE APPROACHING ]',
+        body:
+            '${activeTrial.title}: ${activeTrial.objectiveRequirementText} before time expires.',
+        scheduledDate: tz.TZDateTime.from(reminderTime, tz.local),
+        notificationDetails: _notificationDetails(),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    } catch (_) {
+      // Safe no-op on platforms without scheduled notification support.
     }
   }
 

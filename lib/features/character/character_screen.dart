@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/constants/attribute_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/glow_progress_bar.dart';
@@ -259,6 +260,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
     final settings = controller.settings;
     final activeAura = controller.activeAura;
     final activeEnvironment = controller.activeEnvironment;
+    final activeTrial = controller.activeTrial;
     final auraColor = activeAura.accentColor;
     final claimableDaily = controller.claimableDailyDirectiveCount;
 
@@ -326,7 +328,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                   ),
                 ),
 
-                // Top-Left & Top-Right Portrait HUD
+                // Top-Left & Top-Right Portrait HUD (+ optional Active Trial countdown pill)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -335,9 +337,13 @@ class _CharacterScreenState extends State<CharacterScreen> {
                     bottom: false,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 10, 12, 0),
-                      child: Row(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                           // TOP-LEFT HUD: Player Name, Level badge, Rank & Active Title
                           Expanded(
                             child: GestureDetector(
@@ -538,6 +544,87 @@ class _CharacterScreenState extends State<CharacterScreen> {
                           ),
                         ],
                       ),
+                          if (activeTrial != null) ...[
+                            const SizedBox(height: 8),
+                            Builder(
+                              builder: (context) {
+                                final trialAttr = controller
+                                    .attributeById(activeTrial.attributeId);
+                                final trialProgress =
+                                    controller.trialProgressFor(activeTrial);
+                                final remaining =
+                                    activeTrial.remainingLabel(DateTime.now());
+                                final isUrgent = activeTrial.expiresAt != null &&
+                                    activeTrial.expiresAt!
+                                            .difference(DateTime.now()) <=
+                                        const Duration(hours: 24);
+                                final pillColor =
+                                    isUrgent ? AppColors.penalty : trialAttr.color;
+
+                                return GestureDetector(
+                                  key: const ValueKey('active_trial_hud_pill'),
+                                  onTap: () => _showProgressionHub(
+                                    context,
+                                    initialTab: 4,
+                                    initialDailySubTab: 1,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          AppColors.abyss.withValues(alpha: 0.72),
+                                      borderRadius: BorderRadius.circular(11),
+                                      border: Border.all(
+                                        color: pillColor.withValues(alpha: 0.58),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          AttributeIcons.resolve(
+                                            trialAttr.iconKey,
+                                          ),
+                                          size: 13.5,
+                                          color: pillColor,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            'TRIAL · ${trialAttr.shortCode} ${activeTrial.shortObjectiveLabel} ($trialProgress/${activeTrial.targetValue})',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.caption.copyWith(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textPrimary,
+                                              letterSpacing: 0.4,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          remaining.toUpperCase(),
+                                          style: AppTypography.caption.copyWith(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: isUrgent
+                                                ? AppColors.penalty
+                                                : AppColors.warning,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -634,11 +721,18 @@ class _CharacterScreenState extends State<CharacterScreen> {
     );
   }
 
-  void _showProgressionHub(BuildContext context) {
+  void _showProgressionHub(
+    BuildContext context, {
+    int initialTab = 0,
+    int initialDailySubTab = 0,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const ProgressionHubSheet(),
+      builder: (_) => ProgressionHubSheet(
+        initialTab: initialTab,
+        initialDailySubTab: initialDailySubTab,
+      ),
     );
   }
 
