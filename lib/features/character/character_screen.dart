@@ -520,8 +520,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                             children: [
                               _HudIconButton(
                                 key: const ValueKey('hud_achievements_button'),
-                                tooltip:
-                                    'Achievements, Titles, Auras, Scenes & Daily',
+                                tooltip: 'Achievements, Titles, Auras & Daily',
                                 icon: Icons.emoji_events_outlined,
                                 accentColor: AppColors.warning,
                                 showNotificationDot: claimableDaily > 0,

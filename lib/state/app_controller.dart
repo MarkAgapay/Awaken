@@ -529,17 +529,30 @@ class AppController extends ChangeNotifier {
   Future<void> updateCharacterIdentity({
     required String name,
     String? activeTitle,
+    String? activeEnvironmentId,
     String? profileImageBase64,
     bool clearProfileImage = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final now = DateTime.now();
+
+    var resolvedEnvId = _snapshot.character.activeEnvironmentId;
+    if (activeEnvironmentId != null) {
+      final candidate = _snapshot.environments
+          .where((e) => e.id == activeEnvironmentId)
+          .firstOrNull;
+      if (candidate != null && candidate.isUnlocked) {
+        resolvedEnvId = candidate.id;
+      }
+    }
+
     _snapshot = _snapshot.copyWith(
       lastModifiedAt: now,
       character: _snapshot.character.copyWith(
         name: trimmed,
         activeTitle: activeTitle ?? _snapshot.character.activeTitle,
+        activeEnvironmentId: resolvedEnvId,
         profileImageBase64: profileImageBase64,
         clearProfileImage: clearProfileImage,
         updatedAt: now,
@@ -1690,7 +1703,7 @@ class AppController extends ChangeNotifier {
       _pushNotice(
         tag: 'SCENE UNLOCKED',
         message: 'New sanctuary environment unlocked.',
-        detail: '${firstEnv.name} · Equip in Achievements & Prestige',
+        detail: '${firstEnv.name} · Equip in Profile · Scenes',
         accentColor: firstEnv.accentColor,
       );
     } else if (newlyUnlockedAuras.isNotEmpty) {

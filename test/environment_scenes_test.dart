@@ -224,7 +224,7 @@ void main() {
     }
   });
 
-  testWidgets('ProgressionHubSheet Scenes tab displays starters & locked realms and equips manually on tap', (tester) async {
+  testWidgets('Profile sheet Scenes tab displays starters & locked realms, hides redundant title preview, and equips on Save Profile', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -251,24 +251,32 @@ void main() {
       EnvironmentScene.defaultEnvironmentId,
     );
 
-    // Open Progression Hub -> switch to Scenes tab
-    await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
+    // Open Profile sheet via Top-Left Identity HUD
+    await tester.tap(find.byKey(const ValueKey('top_left_identity_hud')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Scenes'), findsOneWidget);
-    await tester.tap(find.text('Scenes'));
+    // Redundant title preview bar below Character Name is removed
+    expect(
+      find.byKey(const ValueKey('profile_selected_title_preview')),
+      findsNothing,
+    );
+
+    // Switch to Scenes tab inside Profile sheet
+    final scenesTab = find.byKey(const ValueKey('profile_tab_scenes'));
+    expect(scenesTab, findsOneWidget);
+    await tester.tap(scenesTab);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('6 / 12 SCENES'), findsOneWidget);
+    expect(find.text('6/12'), findsOneWidget);
     expect(find.text('Awakening Void'), findsOneWidget);
 
-    // Scroll inside the Scenes list to reveal Quiet Forest and equip it
-    final scenesList = find.byKey(const ValueKey('progression_scenes_list'));
+    // Scroll inside the Profile Scenes list to reveal Quiet Forest and select it
+    final scenesList = find.byKey(const ValueKey('profile_scenes_list'));
     final quietForestCard = find.byKey(const ValueKey('env_card_env_quiet_forest'));
     for (var i = 0; i < 6 && quietForestCard.evaluate().isEmpty; i++) {
-      await tester.drag(scenesList, const Offset(0, -220));
+      await tester.drag(scenesList, const Offset(0, -180));
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.text('Quiet Forest'), findsOneWidget);
@@ -277,10 +285,25 @@ void main() {
     await tester.ensureVisible(quietForestCard);
     await tester.pump(const Duration(milliseconds: 150));
     await tester.tap(quietForestCard);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Save Profile commits the selected scene
+    await tester.tap(find.text('SAVE PROFILE'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(controller.activeEnvironment.id, 'env_quiet_forest');
+    expect(tester.takeException(), isNull);
+
+    // Wait for the top System notification banner to auto-dismiss, then verify
+    // Progression Hub opens cleanly without a Scenes tab.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('hud_achievements_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Awards'), findsOneWidget);
+    expect(find.text('Scenes'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

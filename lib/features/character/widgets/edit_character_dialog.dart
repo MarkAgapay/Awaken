@@ -7,7 +7,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/profile_avatar.dart';
 import '../../../data/models/achievement.dart';
+import '../../../data/models/environment_scene.dart';
 import '../../../state/app_scope.dart';
+import 'environment_backdrop.dart';
 
 class _TitleOption {
   const _TitleOption({
@@ -28,11 +30,10 @@ class _TitleOption {
 }
 
 /// Compact Profile Customization sheet designed for minimal scrolling:
-/// - Pinned Profile Picture uploader + Character Name + Selected Title Preview
-///   bar showing rarity badge & unlock condition
+/// - Pinned Profile Picture uploader + Character Name input
+/// - 2-tab switcher (`Titles` | `Scenes`) for designation and sanctuary backdrop
 /// - Search input + `Unlocked Only` toggle + category filter pills
-/// - Bounded internally scrollable 2-column Title Grid with clear visual
-///   rarity/significance hierarchy (Starter -> Forged -> Ascendant -> Sovereign)
+/// - Bounded internally scrollable 2-column Title Grid or Environment Scenes list
 class EditCharacterDialog extends StatefulWidget {
   const EditCharacterDialog({super.key});
 
@@ -46,6 +47,8 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
   final TextEditingController _searchController = TextEditingController();
 
   late String _selectedTitle;
+  late String _selectedEnvironmentId;
+  int _selectedTab = 0; // 0 = Titles, 1 = Scenes
   String? _profileImageBase64;
   bool _clearedProfileImage = false;
   bool _isPickingImage = false;
@@ -61,6 +64,7 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
       final controller = AppScope.read(context);
       _nameController = TextEditingController(text: controller.character.name);
       _selectedTitle = controller.character.activeTitle;
+      _selectedEnvironmentId = controller.activeEnvironment.id;
       _profileImageBase64 = controller.character.profileImageBase64;
       _initialized = true;
     }
@@ -151,10 +155,14 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
 
     final unlockedTotal = allOptions.where((o) => o.isUnlocked).length;
 
-    final selectedOption = allOptions.firstWhere(
-      (o) => o.title == _selectedTitle,
-      orElse: () => allOptions.first,
-    );
+    final environments = controller.environments;
+    final unlockedScenesTotal = environments.where((e) => e.isUnlocked).length;
+    final filteredEnvironments = environments.where((env) {
+      if (_categoryFilter != null && env.category != _categoryFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
 
     final query = _searchQuery.trim().toLowerCase();
     final filteredTitles = allOptions.where((opt) {
@@ -182,7 +190,6 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
 
     final hasPhoto =
         _profileImageBase64 != null && _profileImageBase64!.isNotEmpty;
-    final selectedTierColor = selectedOption.rarity.color;
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -354,152 +361,113 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
 
                 const SizedBox(height: 10),
 
-                // Pinned Selected Title Preview Bar (with Rarity Tier & Unlock Context)
+                // 2-Tab Segmented Switcher (Titles | Scenes)
                 Container(
-                  key: const ValueKey('profile_selected_title_preview'),
-                  padding: const EdgeInsets.fromLTRB(11, 8, 11, 8),
+                  padding: const EdgeInsets.all(3.5),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceRpg.withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selectedTierColor.withValues(
-                        alpha: selectedOption.rarity == TitleRarity.starter
-                            ? 0.45
-                            : 0.78,
-                      ),
-                    ),
-                    boxShadow: selectedOption.rarity.rankOrder >= 2
-                        ? [
-                            BoxShadow(
-                              color: selectedTierColor.withValues(alpha: 0.2),
-                              blurRadius: 14,
-                              spreadRadius: -4,
-                            ),
-                          ]
-                        : null,
+                    color: AppColors.abyss.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: AppColors.borderSubtle),
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        selectedOption.rarity.badgeIcon,
-                        size: 18,
-                        color: selectedTierColor,
+                      _ProfileSectionTab(
+                        key: const ValueKey('profile_tab_titles'),
+                        label: 'Titles',
+                        countLabel: '$unlockedTotal',
+                        selected: _selectedTab == 0,
+                        accentColor: auraColor,
+                        onTap: () => setState(() => _selectedTab = 0),
                       ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    selectedOption.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.titleSmall.copyWith(
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                _RarityPill(
-                                  rarity: selectedOption.rarity,
-                                  showSubtitle: true,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${selectedOption.milestoneName} · ${selectedOption.unlockCondition}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.caption.copyWith(
-                                fontSize: 10,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
+                      const SizedBox(width: 4),
+                      _ProfileSectionTab(
+                        key: const ValueKey('profile_tab_scenes'),
+                        label: 'Scenes',
+                        countLabel: '$unlockedScenesTotal/${environments.length}',
+                        selected: _selectedTab == 1,
+                        accentColor: auraColor,
+                        onTap: () => setState(() => _selectedTab = 1),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 9),
 
-                // Search + Unlocked Only Toggle Row
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('profile_title_search'),
-                        controller: _searchController,
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                        decoration: InputDecoration(
-                          hintText: 'Search titles ($unlockedTotal unlocked)...',
-                          isDense: true,
-                          prefixIcon:
-                              const Icon(Icons.search_rounded, size: 17),
-                          prefixIconConstraints:
-                              const BoxConstraints(minWidth: 34),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon:
-                                      const Icon(Icons.close_rounded, size: 15),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                )
-                              : null,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                // Search + Unlocked Only Toggle Row (Titles tab only)
+                if (_selectedTab == 0) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('profile_title_search'),
+                          controller: _searchController,
+                          onChanged: (v) => setState(() => _searchQuery = v),
+                          decoration: InputDecoration(
+                            hintText: 'Search titles ($unlockedTotal unlocked)...',
+                            isDense: true,
+                            prefixIcon:
+                                const Icon(Icons.search_rounded, size: 17),
+                            prefixIconConstraints:
+                                const BoxConstraints(minWidth: 34),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 15,
+                                    ),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        key: const ValueKey('profile_unlocked_only_toggle'),
+                        onTap: () =>
+                            setState(() => _unlockedOnly = !_unlockedOnly),
+                        borderRadius: BorderRadius.circular(10),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
                             vertical: 8,
                           ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      key: const ValueKey('profile_unlocked_only_toggle'),
-                      onTap: () =>
-                          setState(() => _unlockedOnly = !_unlockedOnly),
-                      borderRadius: BorderRadius.circular(10),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _unlockedOnly
-                              ? auraColor.withValues(alpha: 0.16)
-                              : AppColors.surfaceInput,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
+                          decoration: BoxDecoration(
                             color: _unlockedOnly
-                                ? auraColor.withValues(alpha: 0.72)
-                                : AppColors.borderSubtle,
+                                ? auraColor.withValues(alpha: 0.16)
+                                : AppColors.surfaceInput,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _unlockedOnly
+                                  ? auraColor.withValues(alpha: 0.72)
+                                  : AppColors.borderSubtle,
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          _unlockedOnly ? 'Unlocked' : 'All Tiers',
-                          style: AppTypography.caption.copyWith(
-                            fontSize: 10.5,
-                            color: _unlockedOnly
-                                ? auraColor
-                                : AppColors.textSecondary,
-                            fontWeight: FontWeight.w700,
+                          child: Text(
+                            _unlockedOnly ? 'Unlocked' : 'All Tiers',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 10.5,
+                              color: _unlockedOnly
+                                  ? auraColor
+                                  : AppColors.textSecondary,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 7),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                ],
 
                 // Category Filter Pills
                 SizedBox(
@@ -541,60 +509,68 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
 
                 const SizedBox(height: 8),
 
-                // Bounded Internally Scrollable 2-Column Title Grid with Rarity Hierarchy
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: 112,
-                    maxHeight: 230,
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.abyss.withValues(alpha: 0.68),
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: AppColors.borderSubtle),
+                // Bounded Internally Scrollable Titles Grid or Sanctuary Scenes List
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: 112,
+                      maxHeight: _selectedTab == 0 ? 250 : 295,
                     ),
-                    child: filteredTitles.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                _unlockedOnly
-                                    ? 'No unlocked titles match. Tap "Unlocked" to view locked milestones.'
-                                    : 'No titles match your filter.',
-                                textAlign: TextAlign.center,
-                                style: AppTypography.bodySmall,
-                              ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.abyss.withValues(alpha: 0.68),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(color: AppColors.borderSubtle),
+                      ),
+                      child: _selectedTab == 0
+                          ? (filteredTitles.isEmpty
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Text(
+                                      _unlockedOnly
+                                          ? 'No unlocked titles match. Tap "Unlocked" to view locked milestones.'
+                                          : 'No titles match your filter.',
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.bodySmall,
+                                    ),
+                                  ),
+                                )
+                              : Scrollbar(
+                                  thumbVisibility: filteredTitles.length > 4,
+                                  child: GridView.builder(
+                                    shrinkWrap: true,
+                                    padding: const EdgeInsets.all(7),
+                                    itemCount: filteredTitles.length,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      mainAxisSpacing: 7,
+                                      crossAxisSpacing: 7,
+                                      childAspectRatio: 1.52,
+                                    ),
+                                    itemBuilder: (context, index) {
+                                      final item = filteredTitles[index];
+                                      final isSelected =
+                                          item.title == _selectedTitle;
+                                      return _TitleGridTile(
+                                        option: item,
+                                        isSelected: isSelected,
+                                        onTap: item.isUnlocked
+                                            ? () => setState(
+                                                  () => _selectedTitle =
+                                                      item.title,
+                                                )
+                                            : null,
+                                      );
+                                    },
+                                  ),
+                                ))
+                          : _buildScenesList(
+                              context,
+                              filteredEnvironments,
                             ),
-                          )
-                        : Scrollbar(
-                            thumbVisibility: filteredTitles.length > 4,
-                            child: GridView.builder(
-                              shrinkWrap: true,
-                              padding: const EdgeInsets.all(7),
-                              itemCount: filteredTitles.length,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                mainAxisSpacing: 7,
-                                crossAxisSpacing: 7,
-                                childAspectRatio: 1.52,
-                              ),
-                              itemBuilder: (context, index) {
-                                final item = filteredTitles[index];
-                                final isSelected =
-                                    item.title == _selectedTitle;
-                                return _TitleGridTile(
-                                  option: item,
-                                  isSelected: isSelected,
-                                  onTap: item.isUnlocked
-                                      ? () => setState(
-                                            () => _selectedTitle = item.title,
-                                          )
-                                      : null,
-                                );
-                              },
-                            ),
-                          ),
+                    ),
                   ),
                 ),
 
@@ -618,6 +594,7 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                           await controller.updateCharacterIdentity(
                             name: name,
                             activeTitle: _selectedTitle,
+                            activeEnvironmentId: _selectedEnvironmentId,
                             profileImageBase64: _profileImageBase64,
                             clearProfileImage: _clearedProfileImage,
                           );
@@ -630,6 +607,286 @@ class _EditCharacterDialogState extends State<EditCharacterDialog> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScenesList(
+    BuildContext context,
+    List<EnvironmentScene> environments,
+  ) {
+    final controller = AppScope.of(context);
+
+    if (environments.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'No environments match this category.',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySmall,
+          ),
+        ),
+      );
+    }
+
+    return Scrollbar(
+      thumbVisibility: environments.length > 3,
+      child: ListView.separated(
+        key: const ValueKey('profile_scenes_list'),
+        padding: const EdgeInsets.all(8),
+        itemCount: environments.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final env = environments[index];
+          final unlocked = env.isUnlocked;
+          final isSelected = env.id == _selectedEnvironmentId;
+          final isAttrCategory = env.category != 'general';
+          final pathColor = isAttrCategory
+              ? controller.attributeByKey(env.category).color
+              : env.accentColor;
+          final pathLabel = isAttrCategory
+              ? controller.attributeByKey(env.category).name.toUpperCase()
+              : 'GENERAL';
+          final accent = unlocked ? pathColor : AppColors.textMuted;
+
+          return InkWell(
+            key: ValueKey('env_card_${env.id}'),
+            borderRadius: BorderRadius.circular(11),
+            onTap: unlocked
+                ? () => setState(() => _selectedEnvironmentId = env.id)
+                : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceRpg.withValues(
+                  alpha: unlocked ? (isSelected ? 0.98 : 0.86) : 0.48,
+                ),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: isSelected
+                      ? accent
+                      : unlocked
+                          ? accent.withValues(alpha: 0.32)
+                          : AppColors.borderSubtle.withValues(alpha: 0.6),
+                  width: isSelected ? 1.4 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  EnvironmentThumbnail(
+                    environment: env,
+                    unlocked: unlocked,
+                    width: 52,
+                    height: 70,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                env.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.titleSmall.copyWith(
+                                  fontSize: 13,
+                                  color: unlocked
+                                      ? AppColors.textPrimary
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (isSelected)
+                              Icon(
+                                Icons.verified_rounded,
+                                size: 15,
+                                color: accent,
+                              )
+                            else if (!unlocked)
+                              const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 14,
+                                color: AppColors.textMuted,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 5,
+                          runSpacing: 3,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5.5,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: accent.withValues(
+                                    alpha: unlocked ? 0.45 : 0.25,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                pathLabel,
+                                style: AppTypography.caption.copyWith(
+                                  fontSize: 8.2,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.55,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                            if (env.isStarter)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5.5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      AppColors.success.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: AppColors.success
+                                        .withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: Text(
+                                  'STARTER',
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 8.2,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.55,
+                                    color: AppColors.success,
+                                  ),
+                                ),
+                              ),
+                            if (isSelected)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5.5,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Text(
+                                  'ACTIVE',
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 8.2,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.55,
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          unlocked
+                              ? env.description
+                              : 'Unlock: ${env.unlockRequirement}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 10.2,
+                            color: unlocked
+                                ? AppColors.textSecondary
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ProfileSectionTab extends StatelessWidget {
+  const _ProfileSectionTab({
+    super.key,
+    required this.label,
+    required this.countLabel,
+    required this.selected,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final String countLabel;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? accentColor.withValues(alpha: 0.2)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected
+                  ? accentColor.withValues(alpha: 0.72)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: AppTypography.caption.copyWith(
+                  fontSize: 11.2,
+                  color: selected
+                      ? AppColors.textPrimary
+                      : AppColors.textSecondary,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: (selected ? accentColor : AppColors.textMuted)
+                      .withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  countLabel,
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 9.2,
+                    color: selected ? accentColor : AppColors.textMuted,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -767,12 +1024,10 @@ class _TitleGridTile extends StatelessWidget {
 class _RarityPill extends StatelessWidget {
   const _RarityPill({
     required this.rarity,
-    this.showSubtitle = false,
     this.muted = false,
   });
 
   final TitleRarity rarity;
-  final bool showSubtitle;
   final bool muted;
 
   @override
@@ -786,7 +1041,7 @@ class _RarityPill extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: muted ? 0.25 : 0.55)),
       ),
       child: Text(
-        showSubtitle ? '${rarity.label} · ${rarity.subtitle}' : rarity.label,
+        rarity.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: AppTypography.caption.copyWith(

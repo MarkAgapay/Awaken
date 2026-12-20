@@ -572,13 +572,14 @@ void main() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
-      // Tap Top-Left Identity HUD -> opens Profile Customization sheet (custom photo upload, rarity preview, 2-column Titles grid, NO crests)
+      // Tap Top-Left Identity HUD -> opens Profile Customization sheet (custom photo upload, Titles & Scenes tabs, NO redundant title preview bar, NO crests)
       await tester.tap(find.byKey(const ValueKey('top_left_identity_hud')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('profile_upload_avatar_button')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_pick_photo_chip')), findsOneWidget);
-      expect(find.byKey(const ValueKey('profile_selected_title_preview')), findsOneWidget);
-      expect(find.text('STARTER · Common'), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_selected_title_preview')), findsNothing);
+      expect(find.byKey(const ValueKey('profile_tab_titles')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile_tab_scenes')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_title_search')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_unlocked_only_toggle')), findsOneWidget);
       expect(find.byKey(const ValueKey('profile_tab_crests')), findsNothing);
