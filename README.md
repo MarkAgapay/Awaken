@@ -23,11 +23,14 @@
 ## Showcase
 
 <p align="center">
-  <img src="store_assets/promo_1_improve_yourself.png" alt="Improve Yourself" width="185" />
-  <img src="store_assets/promo_2_challenge_yourself.png" alt="Challenge Yourself" width="185" />
-  <img src="store_assets/promo_3_see_yourself_become_better.png" alt="See Yourself Become Better" width="185" />
-  <img src="store_assets/promo_4_unlock_realms_and_auras.png" alt="Evolve Your Character" width="185" />
-  <img src="store_assets/promo_5_track_every_stat.png" alt="Balance Every Stat" width="185" />
+  <img src="store_assets/promo_1_improve_yourself.png" alt="Improve Yourself" width="270" />
+  <img src="store_assets/promo_2_challenge_yourself.png" alt="Challenge Yourself" width="270" />
+  <img src="store_assets/promo_3_see_yourself_become_better.png" alt="See Yourself Become Better" width="270" />
+</p>
+
+<p align="center">
+  <img src="store_assets/promo_4_unlock_realms_and_auras.png" alt="Evolve Your Character" width="270" />
+  <img src="store_assets/promo_5_track_every_stat.png" alt="Balance Every Stat" width="270" />
 </p>
 
 ---
