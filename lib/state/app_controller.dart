@@ -777,12 +777,18 @@ class AppController extends ChangeNotifier {
       }
     }
 
+    final enabledSoundJustNow = updatedSettings.soundEffectsEnabled &&
+        !_snapshot.settings.soundEffectsEnabled;
+
     _snapshot = _snapshot.copyWith(
       lastModifiedAt: DateTime.now(),
       settings: nextSettings,
     );
     await _persist();
     await _syncNotifications();
+    if (enabledSoundJustNow) {
+      await _feedbackService.onObjectiveRegistered(nextSettings);
+    }
     notifyListeners();
   }
 
@@ -1351,6 +1357,7 @@ class AppController extends ChangeNotifier {
       ),
     );
     await _persist();
+    await _feedbackService.onPenaltyLogged(_snapshot.settings);
 
     final didDeLevel =
         deduction.didAttributeDeLevel || deduction.didCharacterDeLevel;
@@ -1434,6 +1441,7 @@ class AppController extends ChangeNotifier {
           ),
         );
         await _persist();
+        await _feedbackService.onPenaltyLogged(_snapshot.settings);
 
         final summary =
             '${targetAttribute.name} fatigued (-50% XP on next completion)';
@@ -1486,6 +1494,7 @@ class AppController extends ChangeNotifier {
           ),
         );
         await _persist();
+        await _feedbackService.onPenaltyLogged(_snapshot.settings);
 
         final summary = savedBest > 0
             ? 'Streak reset to 0 · Best ${savedBest}d preserved'
@@ -1832,7 +1841,7 @@ class AppController extends ChangeNotifier {
 
     await _persist();
     await _syncNotifications();
-    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    await _feedbackService.onChallengeAccepted(_snapshot.settings);
     _pushNotice(
       tag: 'CHALLENGE ACCEPTED',
       message: accepted.title,
@@ -1859,7 +1868,7 @@ class AppController extends ChangeNotifier {
     _snapshot = resolution.snapshot;
     await _persist();
     await _syncNotifications();
-    await _feedbackService.onObjectiveRegistered(_snapshot.settings);
+    await _feedbackService.onPenaltyLogged(_snapshot.settings);
     _pushNotice(
       tag: 'CHALLENGE FORFEITED',
       message: '${current.title} abandoned.',
@@ -1878,6 +1887,7 @@ class AppController extends ChangeNotifier {
     _snapshot = result.snapshot;
     await _persist();
     await _syncNotifications();
+    await _feedbackService.onPenaltyLogged(_snapshot.settings);
     _pushNotice(
       tag: 'CHALLENGE FAILED',
       message: '${result.failedTrial!.title} expired.',
@@ -2304,6 +2314,9 @@ class AppController extends ChangeNotifier {
         _pendingLevelUps.add(event);
       }
       _advanceLevelUpQueue();
+    } else if (clearedTrial != null ||
+        fallbackNoticeTag == 'DAILY DIRECTIVE CLEARED') {
+      await _feedbackService.onChallengeCleared(_snapshot.settings);
     } else {
       await _feedbackService.onObjectiveCompleted(_snapshot.settings);
     }

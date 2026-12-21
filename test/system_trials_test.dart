@@ -55,6 +55,15 @@ class _NoOpFeedbackService extends SystemFeedbackService {
 
   @override
   Future<void> onLevelUp(SystemSettings settings) async {}
+
+  @override
+  Future<void> onChallengeAccepted(SystemSettings settings) async {}
+
+  @override
+  Future<void> onChallengeCleared(SystemSettings settings) async {}
+
+  @override
+  Future<void> onPenaltyLogged(SystemSettings settings) async {}
 }
 
 void main() {

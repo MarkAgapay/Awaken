@@ -39,6 +39,7 @@ dependencies:
   timezone: 0.11.2
   image_picker: ^1.2.4
   file_picker: ^13.6.3
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -64,6 +65,7 @@ flutter:
 
   assets:
     - assets/environments/
+    - assets/sfx/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
