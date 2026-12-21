@@ -18,7 +18,7 @@ class ProjectAwakeningApp extends StatelessWidget {
     return AppScope(
       controller: controller,
       child: MaterialApp(
-        title: 'Project Awakening',
+        title: 'Awaken',
         debugShowCheckedModeBanner: false,
         themeMode: ThemeMode.dark,
         darkTheme: AppTheme.darkTheme,

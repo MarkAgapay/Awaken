@@ -1218,7 +1218,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Paste a previously exported Project Awakening JSON backup below. Current local state will be replaced upon validation.',
+                      'Paste a previously exported Awaken JSON backup below. Current local state will be replaced upon validation.',
                       style: AppTypography.bodySmall,
                     ),
                     const SizedBox(height: 12),
