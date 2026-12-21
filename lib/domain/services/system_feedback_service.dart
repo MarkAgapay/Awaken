@@ -7,12 +7,12 @@ import '../../data/models/system_settings.dart';
 
 /// Named Awaken "System" UI sound cues bundled in `assets/sfx/`.
 enum SystemSfx {
-  uiRegister('sfx/ui_register.wav', 0.72),
-  xpGain('sfx/xp_gain.wav', 0.80),
-  levelUp('sfx/level_up.wav', 0.90),
-  challengeAccept('sfx/challenge_accept.wav', 0.82),
-  challengeClear('sfx/challenge_clear.wav', 0.88),
-  penaltyAlert('sfx/penalty_alert.wav', 0.78);
+  uiRegister('sfx/ui_register.wav', 0.80),
+  xpGain('sfx/xp_gain.wav', 0.88),
+  levelUp('sfx/level_up.wav', 0.96),
+  challengeAccept('sfx/challenge_accept.wav', 0.90),
+  challengeClear('sfx/challenge_clear.wav', 0.94),
+  penaltyAlert('sfx/penalty_alert.wav', 0.86);
 
   const SystemSfx(this.assetSubPath, this.defaultVolume);
 
@@ -88,6 +88,7 @@ class SystemFeedbackService {
 class _SystemSfxEngine {
   static const int _poolSize = 3;
   static List<AudioPlayer>? _pool;
+  static Future<List<AudioPlayer>?>? _initFuture;
   static int _cursor = 0;
   static bool _audioDisabledByPlatform = false;
 
@@ -99,8 +100,10 @@ class _SystemSfxEngine {
       final player = pool[_cursor];
       _cursor = (_cursor + 1) % pool.length;
       await player.stop();
-      await player.setVolume(sfx.defaultVolume);
-      await player.play(AssetSource(sfx.assetSubPath));
+      await player.play(
+        AssetSource(sfx.assetSubPath),
+        volume: sfx.defaultVolume,
+      );
     } on MissingPluginException {
       _audioDisabledByPlatform = true;
     } catch (_) {
@@ -108,15 +111,23 @@ class _SystemSfxEngine {
     }
   }
 
-  static Future<List<AudioPlayer>?> _ensurePool() async {
-    if (_pool != null) return _pool;
+  static Future<List<AudioPlayer>?> _ensurePool() {
+    if (_pool != null) return Future.value(_pool);
+    return _initFuture ??= _createPool();
+  }
+
+  static Future<List<AudioPlayer>?> _createPool() async {
     try {
+      // Use AndroidUsageType.game so Android routes SFX to STREAM_MUSIC
+      // (controlled by the Media volume buttons and audible even on Vibrate)
+      // instead of STREAM_SYSTEM, while keeping audioFocus = none so Spotify
+      // or other background music is never paused.
       final context = AudioContext(
         android: const AudioContextAndroid(
           isSpeakerphoneOn: false,
           stayAwake: false,
           contentType: AndroidContentType.sonification,
-          usageType: AndroidUsageType.assistanceSonification,
+          usageType: AndroidUsageType.game,
           audioFocus: AndroidAudioFocus.none,
         ),
         iOS: AudioContextIOS(
@@ -128,6 +139,7 @@ class _SystemSfxEngine {
       final players = <AudioPlayer>[];
       for (var i = 0; i < _poolSize; i++) {
         final player = AudioPlayer(playerId: 'awaken_sfx_$i');
+        await player.setAudioContext(context);
         await player.setReleaseMode(ReleaseMode.stop);
         players.add(player);
       }
@@ -135,8 +147,10 @@ class _SystemSfxEngine {
       return players;
     } on MissingPluginException {
       _audioDisabledByPlatform = true;
+      _initFuture = null;
       return null;
     } catch (_) {
+      _initFuture = null;
       return null;
     }
   }
