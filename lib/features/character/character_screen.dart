@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1121,7 +1123,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Export your full character progression as JSON or restore from a previous backup.',
+                        'Save your full progression as a .json file or import a saved backup anytime — no clipboard limits.',
                         style: AppTypography.bodySmall,
                       ),
                       const SizedBox(height: 12),
@@ -1129,38 +1131,59 @@ class _CharacterScreenState extends State<CharacterScreen> {
                         children: [
                           Expanded(
                             child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final json = controller.exportBackupJson();
-                                await Clipboard.setData(
-                                  ClipboardData(text: json),
-                                );
-                                if (sheetContext.mounted) {
-                                  Navigator.of(sheetContext).pop();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Backup JSON copied to clipboard.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.copy_rounded, size: 16),
-                              label: const Text('COPY BACKUP'),
+                              key: const ValueKey('settings_export_backup_file'),
+                              onPressed: () => _handleExportBackupFile(
+                                context,
+                                sheetContext,
+                              ),
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('EXPORT FILE'),
                             ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.of(sheetContext).pop();
-                                _showRestoreBackupDialog(context);
-                              },
-                              icon: const Icon(Icons.restore_rounded, size: 16),
-                              label: const Text('RESTORE'),
+                              key: const ValueKey('settings_import_backup_file'),
+                              onPressed: () => _handleImportBackupFile(
+                                context,
+                                sheetContext,
+                              ),
+                              icon: const Icon(
+                                Icons.upload_file_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('IMPORT FILE'),
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            _showRestoreBackupDialog(context);
+                          },
+                          child: Text(
+                            'Paste JSON manually',
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textSecondary,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
@@ -1192,6 +1215,86 @@ class _CharacterScreenState extends State<CharacterScreen> {
         );
       },
     );
+  }
+
+  Future<void> _handleExportBackupFile(
+    BuildContext rootContext,
+    BuildContext sheetContext,
+  ) async {
+    final controller = AppScope.read(rootContext);
+    final fileName = controller.suggestedBackupFileName();
+    final bytes = Uint8List.fromList(utf8.encode(controller.exportBackupJson()));
+
+    try {
+      final savedUri = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: 'application/json',
+        dialogTitle: 'Save Awaken Backup',
+      );
+      if (savedUri == null) return; // User canceled
+
+      if (sheetContext.mounted) {
+        Navigator.of(sheetContext).pop();
+      }
+      if (rootContext.mounted) {
+        ScaffoldMessenger.of(rootContext).showSnackBar(
+          SnackBar(
+            content: Text('Backup saved: $fileName'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (rootContext.mounted) {
+        ScaffoldMessenger.of(rootContext).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save backup file on this device.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleImportBackupFile(
+    BuildContext rootContext,
+    BuildContext sheetContext,
+  ) async {
+    final controller = AppScope.read(rootContext);
+
+    try {
+      // Use FileType.any so Android OEM file managers never gray out .json files;
+      // importBackupJson validates the exact JSON backup schema safely.
+      final picked = await FilePicker.pickFile(
+        type: FileType.any,
+        dialogTitle: 'Select Awaken Backup (.json)',
+      );
+      if (picked == null) return; // User canceled
+
+      final bytes = await picked.readAsBytes();
+      final rawJson = utf8.decode(bytes);
+      final error = await controller.importBackupJson(rawJson);
+
+      if (error != null) {
+        if (rootContext.mounted) {
+          ScaffoldMessenger.of(rootContext).showSnackBar(
+            SnackBar(content: Text(error)),
+          );
+        }
+        return;
+      }
+
+      if (sheetContext.mounted) {
+        Navigator.of(sheetContext).pop();
+      }
+    } catch (_) {
+      if (rootContext.mounted) {
+        ScaffoldMessenger.of(rootContext).showSnackBar(
+          const SnackBar(
+            content: Text('Could not read the selected backup file.'),
+          ),
+        );
+      }
+    }
   }
 
   void _showRestoreBackupDialog(BuildContext context) {

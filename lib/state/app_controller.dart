@@ -809,9 +809,39 @@ class AppController extends ChangeNotifier {
     await _notificationService.syncTrialReminder(activeTrial);
   }
 
-  /// Exports full local progression state as a portable JSON backup string.
+  /// Suggested filename for exported `.json` backup files.
+  String suggestedBackupFileName({DateTime? now}) {
+    final t = now ?? DateTime.now();
+    final m = t.month.toString().padLeft(2, '0');
+    final d = t.day.toString().padLeft(2, '0');
+    return 'awaken_backup_${t.year}-$m-$d.json';
+  }
+
+  /// Exports full local progression state as a compact, portable JSON backup.
+  ///
+  /// Static catalog entries (`achievements`, `auras`, `environments`,
+  /// `honorBadges`) are compacted to only unlocked `{id, unlockedAt}` pairs,
+  /// since [AppSnapshot.fromJson] merges them cleanly back onto the full
+  /// catalogs — keeping backups small while preserving 100% of progress.
   String exportBackupJson() {
-    return const JsonEncoder.withIndent('  ').convert(_snapshot.toJson());
+    final payload = _snapshot.toJson();
+    payload['achievements'] = _snapshot.achievements
+        .where((a) => a.isUnlocked)
+        .map((a) => {'id': a.id, 'unlockedAt': a.unlockedAt!.toIso8601String()})
+        .toList();
+    payload['auras'] = _snapshot.auras
+        .where((a) => a.isUnlocked)
+        .map((a) => {'id': a.id, 'unlockedAt': a.unlockedAt!.toIso8601String()})
+        .toList();
+    payload['environments'] = _snapshot.environments
+        .where((e) => e.unlockedAt != null)
+        .map((e) => {'id': e.id, 'unlockedAt': e.unlockedAt!.toIso8601String()})
+        .toList();
+    payload['honorBadges'] = _snapshot.honorBadges
+        .where((b) => b.isUnlocked)
+        .map((b) => {'id': b.id, 'unlockedAt': b.unlockedAt!.toIso8601String()})
+        .toList();
+    return jsonEncode(payload);
   }
 
   /// Validates and restores a previously exported JSON backup snapshot.
